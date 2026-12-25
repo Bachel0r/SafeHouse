@@ -33,6 +33,25 @@ std::string Releases(const cane::DiscImageInstall& d)
         text += std::string(k ? "; " : "") + d.variants[k].region + ", " + d.variants[k].serial;
     return text.empty() ? text : " (" + text + ")";
 }
+
+// The image's copy, opened for writing. A FAT32 card holds no file of 4 GiB or more (the European Sly 3 is 4.12 GiB):
+// such a copy is made as Horizon's concatenation file, a folder of parts that every program reads as one file.
+std::string OpenCopy(std::ofstream& copy, const fs::path& path, uint64_t size)
+{
+    auto mode = std::ios::binary | std::ios::out | std::ios::trunc;
+    if (size > 0xFFFFFFFFull)
+    {
+        if (const Result rc = fsdevCreateFile(path.string().c_str(), size, FsCreateOption_BigFile); R_FAILED(rc))
+        {
+            char code[32];
+            std::snprintf(code, sizeof(code), "%04u-%04u", 2000 + unsigned(R_MODULE(rc)), unsigned(R_DESCRIPTION(rc)));
+            return std::string("The disc image copy cannot be created (error ") + code + ").";
+        }
+        mode = std::ios::binary | std::ios::in | std::ios::out;   // (it has its size already)
+    }
+    copy.open(path, mode);
+    return copy ? std::string() : "The disc image copy cannot be created.";
+}
 }  // namespace
 
 std::string InstallDiscImage(cane::GameId game, const std::string& isoPath, const std::string& directory, const InstallProgress& progress)
@@ -55,8 +74,8 @@ std::string InstallDiscImage(cane::GameId game, const std::string& isoPath, cons
     // one pass: the image copied and hashed
     cane::json files = cane::json::array();
     {
-        std::ofstream copy(fs::path(directory) / d.imageName, std::ios::binary | std::ios::trunc);
-        if (!copy) return "The disc image copy cannot be created.";
+        std::ofstream copy;
+        if (error = OpenCopy(copy, fs::path(directory) / d.imageName, imageSize); !error.empty()) return error;
         Sha256Context sha;
         sha256ContextCreate(&sha);
         std::vector<char> buffer(4u << 20);

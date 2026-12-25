@@ -1418,7 +1418,7 @@ namespace
 // (platform/switch/image_install.h); the game starts in this process after it.
 const CaneSwitch::InstallJob s_install = {
     int(cane::GameId::Sly3),
-    "Select a Sly 3: Honor Among Thieves ISO or CHD (USA).",
+    "Select a Sly 3: Honor Among Thieves ISO or CHD (USA, Europe or Korea).",
     [](const std::string& iso, const std::string& out, const std::vector<std::string>&, const CaneSwitch::InstallProgress& progress) {
         return CaneSwitch::InstallDiscImage(cane::GameId::Sly3, iso, out, progress);
     },
