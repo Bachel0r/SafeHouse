@@ -7,6 +7,9 @@
 #include "job.h"
 #include "shell.h"
 #include "sly3_mod_library.h"
+#ifdef CANE_MOBILE_GUEST
+#include "../editor/mod_review.h"
+#endif
 #include <imgui/ImGuiFileDialog.h>
 #include <optional>
 #if defined(CANE_ANDROID)
@@ -22,6 +25,11 @@ class Sly3ModPage {
     Shell& shell;
     std::optional<sly3mods::Library> library;
     std::vector<sly3mods::Item> items;
+#ifdef CANE_MOBILE_GUEST
+    ModReviewDialog reviewDialog;
+    // The job owns the slot until its busy flag clears, even if the page closes.
+    std::shared_ptr<sly3mods::Review> pending = std::make_shared<sly3mods::Review>();
+#endif
     std::string region, error, removeId, removeName;
     bool refresh = true, focusAfterEdit = false, fixture = false;
 #if !defined(CANE_ANDROID)
@@ -59,7 +67,11 @@ class Sly3ModPage {
 
     void choose() {
 #if defined(CANE_ANDROID)
+#ifdef CANE_MOBILE_GUEST
+        edit([cancel = &job.cancel, slot = pending](auto& lib, std::string& why, const auto& log) {
+#else
         edit([cancel = &job.cancel](auto& lib, std::string& why, const auto& log) {
+#endif
             android::requestSly3Archive();
             int progress = -1;
             for (;;) {
@@ -71,7 +83,14 @@ class Sly3ModPage {
                         fs::path file;
                         ~CacheFile() { std::error_code ec; fs::remove(file, ec); }
                     } temporary{path(selected.path)};
+#ifdef CANE_MOBILE_GUEST
+                    if (*cancel) return true;
+                    const bool ok = lib.prepareImport(temporary.file, *slot, why);
+                    if (*cancel) slot->reset();
+                    return ok;
+#else
                     return *cancel || lib.importFile(temporary.file, why);
+#endif
                 }
                 if (*cancel) return true;
                 const int pct = static_cast<int>(selected.progress * 100);
@@ -103,6 +122,12 @@ class Sly3ModPage {
                 dialog->Close();
                 picker = false;
             }
+        }
+#endif
+#ifdef CANE_MOBILE_GUEST
+        if (!busy && !job.busy && *pending) reviewDialog.open(std::move(*pending));
+        if (auto review = reviewDialog.draw()) {
+            edit([review](auto& lib, auto& why, const auto&) { return lib.approve(review, why); });
         }
 #endif
         if (removeId.empty()) return;
@@ -160,7 +185,16 @@ class Sly3ModPage {
                                    item.enabled ? Tone::Primary : Tone::Secondary, size, item.enabled ? Icon::Check : Icon::Power);
         takeFocus(!input::tracker().lastWasMouse());
         ImGui::EndDisabled();
-        if (change && library->setEnabled(item.id, !item.enabled, error)) refresh = true;
+        if (change) {
+#ifdef CANE_MOBILE_GUEST
+            if (item.guest && !item.enabled)
+                edit([slot = pending, id = item.id](auto& lib, auto& why, const auto&) {
+                    return lib.prepareEnable(id, *slot, why);
+                });
+            else
+#endif
+            if (library->setEnabled(item.id, !item.enabled, error)) refresh = true;
+        }
         if (pair) ImGui::SameLine(0, px(8));
         if (button(tr("Uninstall"), Tone::Quiet, size, Icon::Trash)) { removeId = item.id; removeName = name; }
         if (columns) ImGui::EndTable();
@@ -170,8 +204,28 @@ class Sly3ModPage {
 
 public:
     Sly3ModPage(LauncherBackend& b, Job& j, Shell& s, bool simulated) : backend(b), job(j), shell(s), fixture(simulated) {}
+#if defined(CANE_ANDROID) && defined(CANE_BUNDLED_JETPACK)
+    // Seeding never writes an approval. A revoked or removed sample stays off.
+    void seedInstalledJetpack() {
+        if (fixture) return;
+        try {
+            const auto key = backend.selectedRegion(GameId::Sly3);
+            const auto install = backend.installation(GameId::Sly3, key);
+            if (!install || !install->current) return;
+            const auto root = backend.userDir(GameId::Sly3) / "Mods";
+            if (fs::exists(root / ".samples" / sly3mods::kJetpack)) return;
+            sly3mods::Library lib(root, regionName(key), sly3mods::filesFormat(install->dir));
+            std::string warning;
+            if (!lib.seed(warning)) shell.toast(warning, false);
+        } catch (const std::exception& e) { shell.toast(e.what(), false); }
+    }
+#endif
     void open() {
         library.reset();
+#ifdef CANE_MOBILE_GUEST
+        reviewDialog = {};
+        pending = std::make_shared<sly3mods::Review>();
+#endif
         items.clear();
         region.clear();
         error.clear();

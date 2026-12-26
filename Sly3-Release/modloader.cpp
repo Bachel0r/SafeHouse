@@ -300,8 +300,8 @@ void ModLoader::discover(const std::string& directory, const char* region,
     libraryRegion = region ? region : "";
     fs::path root=lib::testRoot;
     if (root.empty() && !directory.empty())
-        root=fs::absolute(cane::path(directory)).lexically_normal();
-#ifndef _WIN32
+        root=cane::absolutePath(cane::path(directory)).lexically_normal();
+#if !defined(_WIN32) && !defined(__SWITCH__)
     // Links inside the library are refused. One above it (a home folder or a data folder on another drive) is normal.
     if (std::error_code ec; !root.empty()) root = fs::weakly_canonical(root, ec);
 #endif

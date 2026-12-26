@@ -42,7 +42,12 @@ template <class F> auto checked(F&& f) {
 }
 
 fs::path libraryRoot(const fs::path& mods, bool create) {
+#ifdef __SWITCH__
+    if (!cane::sly3mods::sdPath(mods)) throw std::runtime_error("Invalid SD mod library.");
+    const auto absolute = mods;
+#else
     const auto absolute = fs::absolute(mods).lexically_normal();
+#endif
     if (create) fs::create_directories(absolute);
     return config::realFolder(absolute);
 }
@@ -186,7 +191,21 @@ std::shared_ptr<Review> reviewInstalled(const fs::path& mods, const std::string&
 
 void approve(const fs::path& mods, Review& review) {
     const auto root = libraryRoot(mods, false);
-    if (!review.staged.empty()) install(root, review);
+    if (!review.staged.empty()) {
+#ifdef CANE_MOBILE_GUEST
+        // SD storage may have changed while the permission dialog was open.
+        // Validate before retiring the old version, then verify the live files below.
+        if (review.staged.parent_path().parent_path() != root / ".slyforge" / "stage" ||
+            review.staged.filename() != review.id)
+            throw std::runtime_error("The mod library changed. Review it again.");
+        const auto stagedDigest = checked([&] { return library::readContents(review.staged, review.id, nullptr).package.digest; });
+        if (stagedDigest != review.digest || !review.runsHere)
+            throw std::runtime_error("The mod's files changed. Review it again.");
+        if (!review.replaces && !installedFolder(root, review.id).empty())
+            throw std::runtime_error("The mod was installed while you were reviewing it. Review it again.");
+#endif
+        install(root, review);
+    }
     const auto contents = checked([&] { return library::readContents(root / "Packages" / review.id, review.id, nullptr); });
     if (contents.package.digest != review.digest) throw std::runtime_error("The mod's files changed. Review it again.");
     const auto file = stateFolder(root, "grants") / (review.id + ".json");

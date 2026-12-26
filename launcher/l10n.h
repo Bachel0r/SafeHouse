@@ -30,8 +30,8 @@
 #ifdef CANE_LAUNCHER_EDITOR
 #include "../platform/shader_text.h"
 #endif
-// (desktop builds with the Map Editor page: its strings, launcher/editor/lang, merged into each language's table)
-#if defined(CANE_LAUNCHER_EDITOR) && __has_include("launcher_editor_lang.h")
+// Shared strings for the desktop editor and the Android permission dialog.
+#if (defined(CANE_LAUNCHER_EDITOR) || defined(CANE_MOBILE_GUEST)) && __has_include("launcher_editor_lang.h")
 #include "launcher_editor_lang.h"
 #define CANE_L10N_EDITOR_STRINGS 1
 #endif

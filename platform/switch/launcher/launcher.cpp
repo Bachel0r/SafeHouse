@@ -168,6 +168,9 @@ public:
             GameSlot g;
             g.info = &cane::game(c.id);
             if (!Scan(g)) continue;
+#ifdef CANE_BUNDLED_JETPACK
+            if (HasMods(g)) Mods::Menu::SeedInstalledJetpack(GetPaths().base);
+#endif
             g.cover = Ui::Texture(c.bytes, c.size);
             m_games.push_back(g);
         }

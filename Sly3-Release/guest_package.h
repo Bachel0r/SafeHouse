@@ -1,6 +1,9 @@
 #pragma once
 
 #include "guest_preflight.h"
+#ifdef __SWITCH__
+#include "../platform/switch/mod_path.h"
+#endif
 #include "runtime/command_rights.h"
 #include <algorithm>
 #include <filesystem>
@@ -18,7 +21,13 @@ namespace slyforge {
 inline void SafeGuestPath(const std::filesystem::path& path) {
     namespace fs = std::filesystem;
     auto check = preflight::Reader::require;
+#ifdef __SWITCH__
+    check(cane::sly3mods::sdPath(path), "invalid SD package path");
+#endif
     for (fs::path p = path; !p.empty(); p = p.parent_path()) {
+#ifdef __SWITCH__
+        if (p == "sdmc:") break;
+#endif
 #ifdef _WIN32
         const auto attrs = GetFileAttributesW(p.c_str());
         check(attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT), "missing or linked package file");
@@ -69,7 +78,11 @@ inline bool ReadStagedGuest(const std::filesystem::path& stagedDir, std::vector<
     error.clear();
     try {
         auto check = preflight::Reader::require;
+#ifdef __SWITCH__
+        check(cane::sly3mods::sdPath(stagedDir), "expected SD package");
+#else
         check(stagedDir.is_absolute() && stagedDir.lexically_normal() == stagedDir, "expected absolute staged package");
+#endif
         auto raw = ReadGuestFile(stagedDir / "mod.json", 65536);
         auto m = GuestJson(raw);
         if (installedManifest) {

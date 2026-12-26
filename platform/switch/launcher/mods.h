@@ -86,6 +86,10 @@ class Menu
     std::string m_region, m_error, m_notice;
     int m_item = 0, m_file = 0;
     bool m_confirm = false;
+#ifdef CANE_MOBILE_GUEST
+    cane::sly3mods::Review m_review;
+    int m_reviewPage = 0;
+#endif
     const char* m_busy = "";
     // Declared last so closing from HOME joins the SD operation before destroying its state.
     std::future<void> m_job;
@@ -109,7 +113,7 @@ class Menu
             if (m_items[i].id == id) m_item = int(i);
     }
 
-    void Open(const fs::path& base)
+    void Open(const fs::path& base, bool seedOnly = false)
     {
         // Read only top-level scalar metadata. The file inventories can contain thousands of entries.
         const auto metadata = [](const fs::path& path) {
@@ -125,11 +129,11 @@ class Menu
         const bool iso = manifest.at("asset_version") == cane::sly3DiscImageAssetVersion;
         int format = iso ? 0 : cane::sly3mods::filesFormat(base / "sly3");
         // Older converters may place format_version after a large file table.
-        if (!iso && !format) format = metadata(base / "sly3/extraction_manifest.json").at("format_version").get<int>();
+        if (!seedOnly && !iso && !format) format = metadata(base / "sly3/extraction_manifest.json").at("format_version").get<int>();
         // GetPaths().user is the launcher's profile until RunGame selects Sly 3.
         m_library = std::make_unique<Library>(base / "user/sly3/Mods", m_region, format);
         m_library->seed(m_error);
-        Reload();
+        if (!seedOnly) Reload();
     }
 
     void Browse(const fs::path& folder)
@@ -162,7 +166,11 @@ class Menu
         const auto& entry = m_entries[m_file];
         if (entry.folder) Start("Reading folder...", [this, path = entry.path] { Browse(path); });
         else Start("Importing mod...", [this, path = entry.path] {
+#ifdef CANE_MOBILE_GUEST
+            if (!m_library->prepareImport(path, m_review, m_error) || m_review) return;
+#else
             if (!m_library->importFile(path, m_error)) return;
+#endif
             m_folder.clear();
             std::unordered_set<std::string> previous;
             for (const auto& m : m_items) previous.insert(m.id);
@@ -176,6 +184,81 @@ class Menu
             m_notice = "Imported. Enable the mod to use it on the next launch.";
         });
     }
+
+#ifdef CANE_MOBILE_GUEST
+    void Review(u64 pressed)
+    {
+        const auto& mod = *m_review;
+        constexpr int perPage = 15;
+        std::vector<std::string> lines;
+        const auto append = [&](const std::string& text) {
+            ImFont* font = ImGui::GetFont();
+            const char* p = text.data();
+            const auto* end = p + text.size();
+            while (p < end) {
+                const auto* next = font->CalcWordWrapPositionA(20.f / font->FontSize, p, end, 1080);
+                if (next <= p) break;
+                lines.emplace_back(p, next);
+                p = next;
+                while (p < end && *p == ' ') ++p;
+            }
+        };
+        append(mod.name + "   " + mod.version);
+        append("ID    " + mod.id);
+        append("Author    " + mod.author);
+        if (mod.replaces) append("This replaces the installed version.");
+        std::string regions = "Regions";
+        for (const auto& region : mod.regions) regions += "    " + region;
+        append(regions);
+        for (const auto& [id, version] : mod.needs) append("Requires    " + id + "  " + version);
+        for (const auto& level : mod.levels) append("Changed level    " + level);
+        // Studio versions with regional environments expose their record list here.
+        [&](const auto& reviewed) {
+            if constexpr (requires { reviewed.atmospheres; }) {
+                for (const auto& [edition, records] : reviewed.atmospheres) {
+                    std::string label = "Lighting and environment    " + edition;
+                    if (records.empty()) label += "    none";
+                    for (const auto& record : records) label += "    " + record;
+                    append(label);
+                }
+            }
+        }(mod);
+        append("SHA-256    " + mod.digest);
+        for (const auto& permission : mod.permissions) append("Permission    " + permission);
+
+        const int pages = (int(lines.size()) + perPage - 1) / perPage;
+        const bool last = m_reviewPage + 1 == pages;
+        const Button cancel{56, 628, 205}, prev{279, 628, 187}, next{484, 628, 187}, accept{854, 628, 370};
+        Label(56, 35, 930, 32, kInk, "Review mod");
+        Label(1024, 40, 200, 21, kMuted, std::to_string(m_reviewPage + 1) + " / " + std::to_string(pages), true);
+        Label(56, 85, 1168, 21, kAmber, mod.runsHere ?
+              "This mod runs its own code. Only allow it if you trust the author and the permissions below." :
+              "This mod is for another region of the game.");
+        ImGui::GetForegroundDrawList()->AddRectFilled({56, 130}, {1224, 599}, kCard, 14);
+        const int first = m_reviewPage * perPage;
+        for (int i = first; i < std::min(first + perPage, int(lines.size())); ++i)
+            Label(84, 146 + (i - first) * 29.f, 1112, 20, kInk, lines[i]);
+        cancel.Draw("(B)  Cancel");
+        if (m_reviewPage) prev.Draw("(L)  Previous");
+        if (!last) next.Draw("(R)  Next");
+        if (last && mod.runsHere)
+            accept.Draw(mod.staged.empty() ? "(+)  Allow and turn on" : "(+)  Install and turn on", true);
+        if ((pressed & HidNpadButton_B) || cancel.Touched()) {
+            m_review.reset();
+            m_reviewPage = 0;
+        } else if (m_reviewPage && ((pressed & HidNpadButton_L) || prev.Touched())) --m_reviewPage;
+        else if (!last && ((pressed & HidNpadButton_R) || next.Touched())) ++m_reviewPage;
+        else if (last && mod.runsHere && ((pressed & HidNpadButton_Plus) || accept.Touched())) {
+            m_reviewPage = 0;
+            Start("Checking and approving mod...", [this, review = std::move(m_review)] {
+                if (!m_library->approve(review, m_error)) return;
+                m_folder.clear();
+                Reload(review->id);
+                m_notice = "Approved. The game checks the files again at launch.";
+            });
+        }
+    }
+#endif
 
     bool Dialog(u64 pressed)
     {
@@ -311,12 +394,30 @@ class Menu
             Start("Updating mod...", [this] {
                 const auto& m = m_items[m_item];
                 const auto id = m.id;
+#ifdef CANE_MOBILE_GUEST
+                if (m.guest && !m.enabled) {
+                    m_library->prepareEnable(id, m_review, m_error);
+                    return;
+                }
+#endif
                 if (m_library->setEnabled(id, !m.enabled, m_error)) Reload(id);
             });
         return true;
     }
 
 public:
+#ifdef CANE_BUNDLED_JETPACK
+    static void SeedInstalledJetpack(const fs::path& base)
+    {
+        // Offer once, still disabled. Never block launching a game on an SD
+        // error. The Mods page retries and shows any error in context.
+        try {
+            if (fs::exists(base / "user/sly3/Mods/.samples" / cane::sly3mods::kJetpack)) return;
+            Menu menu;
+            menu.Open(base, true);
+        } catch (const std::exception&) {}
+    }
+#endif
     bool Run(Ui& ui, const fs::path& base)
     {
         Start("Reading Sly 3 mods...", [this, base] { Open(base); });
@@ -331,6 +432,9 @@ public:
             bool stay = true;
             if (m_job.valid()) Label(56, 340, 1168, 28, kAmber, m_busy, true);
             else if (m_confirm || !m_error.empty()) stay = Dialog(ui.Pressed());
+#ifdef CANE_MOBILE_GUEST
+            else if (m_review) Review(ui.Pressed());
+#endif
             else stay = Page(ui.Pressed());
             ui.End();
             if (!stay) return true;

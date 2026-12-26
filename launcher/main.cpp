@@ -413,6 +413,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     };
 #else
     ui::Sly3ModPage sly3Mods(backend, job, shell, fixture && !fixture->live);
+#if defined(CANE_ANDROID) && defined(CANE_BUNDLED_JETPACK)
+    if (!fixture) sly3Mods.seedInstalledJetpack();
+#endif
     page.openSly3Mods = [&] {
         sly3Mods.open();
         shell.open(ui::View::Mods);
@@ -642,7 +645,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             install.invalidate();
             if (installed >= 0 && message == "Completed") {
                 const GameId id = static_cast<GameId>(installed);
-#ifdef CANE_LAUNCHER_EDITOR
+#if defined(CANE_LAUNCHER_EDITOR) || (defined(CANE_ANDROID) && defined(CANE_BUNDLED_JETPACK))
                 if (id == GameId::Sly3) sly3Mods.seedInstalledJetpack();
 #endif
                 shell.toast(cane::trf("%s is installed.", cane::game(id).title));

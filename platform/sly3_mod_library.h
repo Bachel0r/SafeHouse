@@ -4,6 +4,9 @@
 // The launcher stores a bundled sample once per profile. No code permission or
 // save data travels with the sample. Imports always start switched off.
 #include "../launcher/editor/mod_archive.h"
+#ifdef CANE_MOBILE_GUEST
+#include "../launcher/editor/mod_guest.h"
+#endif
 #if defined(CANE_BUNDLED_JETPACK) && !defined(CANE_JETPACK_GUEST)
 #include "sha256.h"
 #endif
@@ -17,6 +20,9 @@ namespace zip = cane::mods::archive_detail;
 using cane::mods::utf8Of;
 using cane::mods::pathOf;
 inline constexpr const char* kJetpack = "outback-survey-jetpack";
+#ifdef CANE_MOBILE_GUEST
+using Review = std::shared_ptr<ui::modguest::Review>;
+#endif
 
 #ifdef CANE_BUNDLED_JETPACK
 std::span<const unsigned char> bundledJetpack();
@@ -51,6 +57,9 @@ struct Item {
     std::string id, name, author, version, description, warning;
     fs::path cover;
     bool enabled = false, compatible = false, bundled = false;
+#ifdef CANE_MOBILE_GUEST
+    bool guest = false;
+#endif
 };
 
 class Library {
@@ -200,6 +209,9 @@ class Library {
         if (builtIn) require(id == kJetpack, "Unexpected mod sample ID.");
         const bool guest = doc.value("format_version", 0) == 3;
         if (guest) {
+#ifdef CANE_MOBILE_GUEST
+            if (!builtIn) throw mods::SdkReviewRequired(source);
+#endif
             // Only our built-in reviewed bytes can enter this branch. Installation
             // deliberately creates no .slyforge/grants file. The user must review
             // v3 permissions in the normal SDK dialog before it can run.
@@ -295,12 +307,41 @@ public:
 #endif
         return attempt(error, [&] { install(archive, false); });
     }
+#ifdef CANE_MOBILE_GUEST
+    // A v3 archive remains outside Packages until the user accepts this exact
+    // review. Closing the dialog destroys its staging folder without a grant.
+    bool prepareImport(const fs::path& archive, Review& review, std::string& error) {
+        review.reset();
+        return attempt(error, [&] {
+            try { install(archive, false); }
+            catch (const mods::SdkReviewRequired&) { review = ui::modguest::reviewArchive(archive, root, region); }
+        });
+    }
+    bool prepareEnable(const std::string& id, Review& review, std::string& error) const {
+        review.reset();
+        return attempt(error, [&] {
+            require(locate(id).filename() == pathOf(id), "Invalid installed mod folder.");
+            review = ui::modguest::reviewInstalled(root, id, region);
+        });
+    }
+    bool approve(const Review& review, std::string& error) const {
+        return attempt(error, [&] {
+            require(review && review->runsHere, "This mod is for another region of the game.");
+            checkId(review->id);
+            ui::modguest::approve(root, *review);
+        });
+    }
+#endif
     std::vector<Item> list(std::string& error) const {
         std::vector<Item> items;
         attempt(error, [&] {
             if (root.empty() || kind(root) == fs::file_type::not_found) return;
             ensureDir(root, false);
             if (kind(root / mods::kPackagesFolder) == fs::file_type::not_found) return;
+#ifdef CANE_MOBILE_GUEST
+            std::map<std::string, ui::modguest::State> states;
+            bool scanned = false;
+#endif
             for (const auto& e : fs::directory_iterator(packages(false))) {
                 const auto leaf = utf8Of(e.path().filename());
                 if (leaf.starts_with('.') || kind(e.path()) != fs::file_type::directory) continue;
@@ -321,11 +362,27 @@ public:
                     const auto cover = guest ? sidecar("covers", item.id + ".png") : e.path() / "cover.png";
                     if (!cover.empty() && kind(cover) == fs::file_type::regular && fs::file_size(cover) <= 8u * 1024 * 1024)
                         item.cover = cover;
-                    mods::Manifest m;
-                    if (mods::manifestFromJson(doc, m, item.warning))
-                        item.warning = mods::mismatch(m, "sly3", region, filesFormat);
-                    if (guest) item.enabled = false;
-                    item.compatible = item.warning.empty();
+#ifdef CANE_MOBILE_GUEST
+                    if (guest) {
+                        if (!scanned) {
+                            scanned = true;
+                            try { states = ui::modguest::list(root, region); }
+                            catch (const std::exception&) { /* Still offer removal and a fresh review. */ }
+                        }
+                        item.guest = true;
+                        item.compatible = leaf == item.id && ui::modguest::supported();
+                        item.enabled = item.compatible && states[item.id].approved;
+                        if (!item.compatible) item.warning = "Invalid installed mod folder.";
+                        else if (!item.enabled) item.warning = "Review mod";
+                    } else
+#endif
+                    {
+                        mods::Manifest m;
+                        if (mods::manifestFromJson(doc, m, item.warning))
+                            item.warning = mods::mismatch(m, "sly3", region, filesFormat);
+                        if (guest) item.enabled = false;
+                        item.compatible = item.warning.empty();
+                    }
                     items.emplace_back(std::move(item));
                 } catch (const std::exception&) {
                     // A broken mod must not hide the rest of the library.
@@ -342,7 +399,15 @@ public:
             const auto dir = locate(id);
             mods::Manifest m;
             std::string reason;
-            if (!mods::manifestFromJson(manifest(dir / mods::kManifestName), m, reason))
+            const auto doc = manifest(dir / mods::kManifestName);
+#ifdef CANE_MOBILE_GUEST
+            if (doc.value("format_version", 0) == 3) {
+                require(!enabled, "Review mod");
+                ui::modguest::disable(root, id);
+                return;
+            }
+#endif
+            if (!mods::manifestFromJson(doc, m, reason))
                 throw std::runtime_error(reason);
             if (enabled) {
                 reason = mods::mismatch(m, "sly3", region, filesFormat);
