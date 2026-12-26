@@ -61,6 +61,14 @@ int main()
         const auto* install = cane::discImageInstall(game);
         Require(install && install->variantCount >= 3, "missing retail variants");
         const auto image = dir.root / install->imageName;
+        using CaneSwitch::ImageStorage::SourceInInstallTree;
+        using CaneSwitch::ImageStorage::Sly3DataPath;
+        const fs::path data = "sdmc:/switch/SafeHouse/sly3";
+        Require(SourceInInstallTree(data / "disc.iso", data), "source would replace itself");
+        Require(SourceInInstallTree(data / "../SLY3.PARTIAL/game.iso.00", data), "source in staging");
+        Require(SourceInInstallTree(data / "folder/game.chd", data), "source under installation");
+        Require(!SourceInInstallTree(data / "../sly3-copy/game.iso", data), "sibling rejected");
+        Require(!SourceInInstallTree("ums0:/switch/SafeHouse/sly3/game.iso", data), "USB source rejected");
         CheckSize(image, (uint64_t{1} << 32) - 1, false);
         CheckSize(image, uint64_t{1} << 32, true);
         for (size_t i = 0; i < install->variantCount; ++i)
@@ -82,6 +90,10 @@ int main()
         Require(!Installed(game, dir.root), "truncated image accepted");
         Write(image, "12345");
         Require(Installed(game, dir.root), "image install rejected");
+        Require(Sly3DataPath(dir.root) == image, "missing ISO path");
+        Write(dir.root / "extraction_manifest.json", "old");
+        Require(Sly3DataPath(dir.root) == image, "stale extraction manifest masked disc.iso");
+        fs::remove(dir.root / "extraction_manifest.json");
         fs::remove(image);
         meta.erase("image");
         meta["asset_version"] = cane::sly3AssetVersion;
@@ -94,6 +106,9 @@ int main()
         Require(!Installed(game, dir.root), "missing executable accepted");
         Write(dir.root / pal.bootFile, "fixture");
         Require(Installed(game, dir.root), "PC layout not detected");
+        Require(Sly3DataPath(dir.root) == dir.root, "missing converted path");
+        Write(image, "old");
+        Require(Sly3DataPath(dir.root) == dir.root, "stale disc.iso masked PC conversion");
         meta["disc_sha1"] = "unknown";
         Write(manifest, meta.dump());
         Require(!Installed(game, dir.root), "unknown disc accepted");

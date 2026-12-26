@@ -1,6 +1,7 @@
 #pragma once
 #include "../install.h"
 
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -8,6 +9,36 @@
 namespace CaneSwitch::ImageStorage
 {
 namespace fs = std::filesystem;
+
+// Both trees are removed during installation. A source there would be lost,
+// and deleting the source at the end could delete the newly installed image.
+inline bool SourceInInstallTree(const fs::path& source, const fs::path& directory)
+{
+    const auto key = [](const fs::path& p) {
+        std::string s = p.lexically_normal().generic_string();
+        while (!s.empty() && s.back() == '/') s.pop_back();
+        for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    const auto file = key(source), root = key(directory);
+    return file == root || file.starts_with(root + "/") ||
+           file == root + ".partial" || file.starts_with(root + ".partial/");
+}
+
+// A stale extraction manifest must not override a current ISO installation.
+// Only consult the installation manifest when both layouts are present.
+inline fs::path Sly3DataPath(const fs::path& root)
+{
+    std::error_code ec;
+    const fs::path image = root / cane::sly2ImageName;
+    if (!fs::is_regular_file(image, ec)) return root;
+    if (!fs::is_regular_file(root / "extraction_manifest.json", ec)) return image;
+    std::ifstream in(root / "installation.json");
+    if (!in) return root;
+    const auto manifest = cane::json::parse(in, nullptr, false);
+    return cane::manifestCurrent(manifest, cane::GameId::Sly3) &&
+           manifest.at("asset_version") == cane::sly3DiscImageAssetVersion ? image : root;
+}
 
 // A split source still becomes one logical disc.iso. FAT32 cannot represent a
 // regular file of 4 GiB or more. Preallocate a concatenation file in that case,

@@ -47,6 +47,9 @@ namespace slyforge::packs { void configureMaterials(const std::filesystem::path&
 #include "game/cond3.h"
 #include "game/items3.h"
 #include "../platform/platform.h"
+#ifdef __SWITCH__
+#include "../platform/switch/image_storage.h"
+#endif
 #include <charconv>
 #include "../platform/save_profile.h"
 
@@ -72,8 +75,12 @@ namespace
 std::string DiscPath(const std::string& explicitDisc)
 {
     const std::filesystem::path dir = explicitDisc.empty() ? cane::dataDirectory() : cane::path(explicitDisc);
+#ifdef __SWITCH__
+    if (std::filesystem::is_directory(dir)) return cane::utf8(CaneSwitch::ImageStorage::Sly3DataPath(dir));
+#else
     if (std::filesystem::is_directory(dir) && !std::filesystem::is_regular_file(dir / "extraction_manifest.json") &&
         std::filesystem::is_regular_file(dir / "disc.iso")) return cane::utf8(dir / "disc.iso");
+#endif
     return explicitDisc.empty() ? cane::utf8(dir) : explicitDisc;
 }
 
