@@ -116,7 +116,8 @@ public final class NativeBridge {
 
     static native void nativeInitialize(String files, String libraries);
     static native void nativeAttachPipes(int input, int output);
-    static native void nativeTouch(boolean active, float[] axes, boolean[] buttons);
+    // A negative context cancels touches immediately, including any unsampled panel tap.
+    static native void nativeTouch(boolean active, float[] axes, boolean[] buttons, int context);
     static native void nativeThermalStatus(int status);
     static native int nativeRunExtractor(String[] arguments);
     static native int nativeRunRuntime(String program, String[] arguments);
@@ -550,10 +551,17 @@ public final class NativeBridge {
         if (current instanceof GameActivity) ((GameActivity)current).prepareNativeShutdown();
         org.libsdl.app.SDLActivity.nativeResume();
     }
+    private static volatile int touchDeviceRevision;
+    // The UI thread owns device notifications. A queued SDL visibility request can predate a USB change.
+    static void touchDevicesChanged() { ++touchDeviceRevision; }
     public static void setTouchControlsVisible(boolean visible) {
         Activity current = activity;
         if (current instanceof GameActivity) {
-            UI.post(() -> ((GameActivity)current).setTouchControlsVisible(visible));
+            final int revision = touchDeviceRevision;
+            UI.post(() -> {
+                if (current == activity && revision == touchDeviceRevision)
+                    ((GameActivity)current).setTouchControlsVisible(visible);
+            });
         }
     }
     /** TouchLayout.CONTEXT_* for gameplay, menus, films and interactive controls. Sent only on change. */
