@@ -50,17 +50,24 @@ target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "$
                            "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(Sly3-Release PRIVATE _CRT_SECURE_NO_WARNINGS "CANE_TEXMOD_CACHE_GAME=\"sly3\"")
 option(SLY3_SDK_EDITOR_MODULE "Build the in-process SlyForge Windows Map Editor module" OFF)
-# Ship the metered guest host in Windows x64 game builds; Linux can build it with -DSLY_RUNTIME=ON. Keep the SDK module
-# opt-in and retain cached choices when a parent feature is toggled off and on.
+# Desktop and physical iOS game builds can ship the metered host. Android and
+# Switch set their defaults in sly3-mobile.cmake. Each mod still needs approval.
 include("${CANE_ROOT}/cmake/sly3-guest-platform.cmake")
 set(sly3_guest_default OFF)
-if(SLY3_GUEST_PLATFORM STREQUAL "windows" AND NOT SLY3_SDK_EDITOR_MODULE)
+if((SLY3_GUEST_PLATFORM STREQUAL "windows" OR SLY3_GUEST_PLATFORM STREQUAL "darwin" OR
+    SLY3_GUEST_PLATFORM STREQUAL "linux")
+   AND NOT SLY3_SDK_EDITOR_MODULE)
   set(sly3_guest_default ON)
 endif()
 include(CMakeDependentOption)
 option(SLY_RUNTIME "Build the Sly 3 native service host" ${sly3_guest_default})
 cmake_dependent_option(SLY_RUNTIME_WASM "Build the metered WAMR adapter for Sly 3" ${sly3_guest_default} "SLY_RUNTIME" OFF)
 cmake_dependent_option(SLY_RUNTIME_BEHAVIOR "Enable scoped guest behavior and approved v3 libraries" ${sly3_guest_default} "SLY_RUNTIME_WASM" OFF)
+if(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  # A disabled dependency can retain an earlier ON in the cache. The launcher's
+  # review path and bundled sample must follow the game's effective setting.
+  set(SLY_RUNTIME_BEHAVIOR "${SLY_RUNTIME_BEHAVIOR}" PARENT_SCOPE)
+endif()
 # Classic builds have no WASM ability host. Avoid caching their compatibility
 # default so switching an existing build to behavior.2 excludes Alpha flight.
 if(SLY_RUNTIME_BEHAVIOR)

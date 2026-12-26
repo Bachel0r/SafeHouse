@@ -51,6 +51,9 @@ if(SLY_RUNTIME_WASM)
           GC MEMORY64 MULTI_MEMORY DEBUG_INTERP MINI_LOADER TAIL_CALL EXCE_HANDLING BULK_MEMORY)
     set(WAMR_BUILD_${feature} 0)
   endforeach()
+  # Use WAMR's per-ISA bridge. The generic C fallback cannot marshal every
+  # mixed integer and floating-point import used by the game.
+  set(WAMR_BUILD_INVOKE_NATIVE_GENERAL 0)
   set(WAMR_BUILD_INTERP 1)
   set(WAMR_BUILD_INSTRUCTION_METERING 1)
   # Checked interpreter loads/stores. Avoid SEH and the process-global fault handler.
@@ -61,7 +64,39 @@ if(SLY_RUNTIME_WASM)
     set(SHARED_PLATFORM_CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/wamr-switch/shared_platform.cmake")
   endif()
   include("${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake")
+  if(SLY3_GUEST_MACOS_UNIVERSAL)
+    # WAMR 2.4.6 uses invokeNative_osx_universal.s, but also forces a
+    # single BUILD_TARGET_* on all C files. Let its config.h detect each
+    # slice using Clang's __aarch64__ or __x86_64__ instead.
+    remove_definitions(-DBUILD_TARGET_X86_64)
+  elseif(SLY3_GUEST_PLATFORM STREQUAL "windows" AND SLY3_GUEST_TARGET STREQUAL "AARCH64")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/sly3-wamr-winarm64.cmake")
+  endif()
   add_library(sly3_wamr STATIC ${WAMR_RUNTIME_LIB_SOURCE})
+  if(SLY3_GUEST_PLATFORM STREQUAL "darwin")
+    # WAMR 2.4.6 includes the obsolete sys/timeb.h but never uses ftime
+    # or struct timeb. Some Darwin sysroots (including Zig) omit that header.
+    include(CheckIncludeFile)
+    check_include_file(sys/timeb.h SLY3_DARWIN_HAS_TIMEB)
+    if(NOT SLY3_DARWIN_HAS_TIMEB)
+      set(sly3_darwin_compat "${CMAKE_CURRENT_BINARY_DIR}/darwin-compat")
+      file(MAKE_DIRECTORY "${sly3_darwin_compat}/sys")
+      file(WRITE "${sly3_darwin_compat}/sys/timeb.h" "#include <sys/time.h>\n")
+      target_include_directories(sly3_wamr PRIVATE "${sly3_darwin_compat}")
+    endif()
+    # The lowercase .s files need preprocessing for Mach-O symbol names.
+    target_compile_options(sly3_wamr PRIVATE "$<$<COMPILE_LANGUAGE:ASM>:-x;assembler-with-cpp>")
+  endif()
+  if(SLY3_GUEST_IOS)
+    # Both archives are linked into Sly3Release.framework on iOS.
+    set_target_properties(sly3_runtime sly3_wamr PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_definitions(sly3_runtime PRIVATE SLY3_GUEST_IOS=1)
+  endif()
+  if(SLY3_GUEST_PLATFORM STREQUAL "linux")
+    # WAMR 2.4.6's x64 and arm64 bridges omit .note.GNU-stack.
+    # Mark their objects so linking never implies an executable stack.
+    target_compile_options(sly3_wamr PRIVATE "$<$<COMPILE_LANGUAGE:ASM>:-Wa,--noexecstack>")
+  endif()
   if(CMAKE_C_COMPILER_ID MATCHES "Clang")
     target_compile_options(sly3_wamr PRIVATE -fms-extensions)
   endif()
@@ -104,6 +139,7 @@ if(BUILD_TESTING)
   if(SLY_RUNTIME_WASM)
     add_executable(sly3_guest_tests guest_test.cpp)
     if(SLY_RUNTIME_BEHAVIOR)
+      target_compile_definitions(sly3_runtime_tests PRIVATE SLY_RUNTIME_BEHAVIOR=1)
       target_compile_definitions(sly3_guest_tests PRIVATE SLY_RUNTIME_BEHAVIOR=1)
       add_executable(sly3_dev_tests dev_rpc_test.cpp)
       target_link_libraries(sly3_dev_tests PRIVATE sly3_runtime)
@@ -113,6 +149,26 @@ if(BUILD_TESTING)
       target_link_libraries(sly3_shader_tests PRIVATE sly3_runtime)
       target_include_directories(sly3_shader_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../Libraries/include")
       add_test(NAME sly3-shader-api COMMAND sly3_shader_tests)
+      if((SLY3_GUEST_PLATFORM STREQUAL "darwin" AND NOT SLY3_GUEST_IOS) OR
+         SLY3_GUEST_PLATFORM STREQUAL "linux")
+        # Exercise the native launcher's approval and the actual WAMR host in
+        # one test. No display, original game files or installed profile.
+        set(review_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+        if(SLY3_GUEST_PLATFORM STREQUAL "darwin")
+          set(review_platform macos)
+        else()
+          set(review_platform linux)
+        endif()
+        set(review_target "sly3_${review_platform}_review_tests")
+        add_executable(${review_target} tests/linux_review_test.cpp
+          "${review_root}/launcher/editor/mod_guest.cpp" "${review_root}/Libraries/miniz/miniz.c")
+        target_compile_definitions(${review_target} PRIVATE SLY_RUNTIME_BEHAVIOR=1)
+        target_include_directories(${review_target} PRIVATE
+          "${review_root}/Libraries/include" "${review_root}/Libraries/miniz")
+        target_link_libraries(${review_target} PRIVATE sly3_runtime)
+        add_test(NAME sly3-${review_platform}-review COMMAND ${review_target}
+          "${CMAKE_CURRENT_BINARY_DIR}" "${review_root}/downloads/slyforge-sdk/samples/jetpack")
+      endif()
       if(DEFINED CANE_ROOT)
         add_executable(sly3_asset_tests tests/asset_unittest.cpp "${CANE_ROOT}/Libraries/miniz/miniz.c")
         target_compile_features(sly3_asset_tests PRIVATE cxx_std_20)
