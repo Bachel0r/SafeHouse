@@ -51,12 +51,15 @@ def digest(files):
     return h.hexdigest().upper()
 
 
-def level(region, same_path=False):
+def level(region, same_path=False, unpaired=False):
     europe = region == "Europe"
-    code = "demo" if same_path else "demo_eu" if europe else "demo_us"
+    # One world can have different IDs, hashes and group paths on the two discs.
+    # Different world codes are independent levels, not a paired edition.
+    code = ("demo_eu" if europe else "demo_us") if unpaired else "demo"
+    group = "Demo" if same_path else "DemoPAL" if europe else "DemoUSA"
     return dict(record=3 if europe else 4, index=f"Worlds/{code}/{code}.world.json",
                 fnv64="0123456789abcdef" if europe else "fedcba9876543210",
-                path=f"Worlds/{code}/World/001 Demo/Objects.bin", format=3)
+                path=f"Worlds/{code}/World/001 {group}/Objects.bin", format=3)
 
 
 def objects(region):
@@ -76,10 +79,10 @@ def placement(group_id):
     return bytes(groups), b"\x01\x00" + bytes(record)
 
 
-def snapshot(base, path, editions):
+def snapshot(base, path, editions, unpaired=False):
     entries = dict(base)
     for region in editions:
-        part = level(region)
+        part = level(region, unpaired=unpaired)
         folder = f"editor/native-worlds/{region}/{part['record']:03d}/"
         entries[folder + META] = encoded(dict(format="safehouse-mod", format_version=1, files_format=3,
             game="sly3", regions=[region], worlds=[dict(record=part["record"],
@@ -126,6 +129,13 @@ def main(cli, portable, root):
     invoke(cli, "build", root / "Editor" / "Regional Demo.slyn", raw=True)
     assert (root / "Editor/dist/regional-demo.sly3mod").read_bytes() == destination.read_bytes()
     print("PASS one dual project built byte-identically in Studio CLI and Portable", approved, flush=True)
+
+    different = snapshot(base, root / "Unpaired.slyn", EDITIONS, unpaired=True)
+    original = destination.read_bytes()
+    error = app("build", different, "--region", "both", "-o", destination, "--replace", reject=True)
+    assert b"demo_us" in error and b"demo_eu" in error, error
+    assert destination.read_bytes() == original
+    print("PASS unrelated worlds report both missing counterparts and preserve the previous package", flush=True)
 
     for r, source in zip(EDITIONS, inputs):
         output = root / (r + ".sly3mod")

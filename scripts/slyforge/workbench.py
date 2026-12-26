@@ -94,6 +94,28 @@ def smoke_ui(studio, flag, report):
     return output
 
 
+def test_levels(studio, cli):
+    levels = smoke_ui(studio, "water-light", "water-light.txt")
+    for item, scope, records in (("plain", "none", []), ("islands", "custom-level", []),
+                                 ("Europe", "native-world", [3, 4]), ("USA", "native-world", [4])):
+        path = levels / (item + ".sly3mod")
+        before = digest(path)
+        outcome = run(cli, "inspect", path, capture=True)
+        caps = outcome["capabilities"]
+        checked(caps["inspection"] == "metadata-only" and caps["atmosphereScope"] == scope and
+                caps["nativeAtmosphereRecords"] == records and before == digest(path), item)
+    note("Portable recognized the four Studio environment exports and preserved the original bytes.")
+
+
+def test_workbench(studio, cli):
+    ui = smoke_ui(studio, "workbench-v1", "checks.txt")
+    package, = (ui / "release").rglob("*.sly3mod")
+    doc = run(cli, "inspect", package, "--region", "both", capture=True)
+    checked(doc["regions"] == ["Europe", "USA"] and doc["capabilities"]["inspection"] == "validated-package"
+            and not doc["runtimeTested"], "Expected one approved-format guest for both regions")
+    note("The workbench produced one PAL and USA package. The game was not started.")
+
+
 def test():
     checked(__debug__, "Python assertions must be enabled")
     cli = restore(WORK, PORTABLE) / ("SlyForge.Portable" + EXE)
@@ -106,25 +128,21 @@ def test():
     standard = studio / "SlyForge.Cli.exe"
     run(standard, "doctor", cwd=studio)
     run(WORK / "regions/Regions.exe", WORK / "regional-exports", "--export")
-    run(sys.executable, "-B", SDK / "portable/test_dual_levels.py", standard, cli, timeout=900)
-    note("The Studio CLI and Portable passed the synthetic PAL and USA export and package checks.")
-    smoke_ui(studio, "model-studio", "checks.txt")
-    levels = smoke_ui(studio, "water-light", "water-light.txt")
-    for item, scope, records in (("plain", "none", []), ("islands", "custom-level", []),
-                                ("Europe", "native-world", [3, 4]), ("USA", "native-world", [4])):
-        path = levels / (item + ".sly3mod")
-        before = digest(path)
-        outcome = run(cli, "inspect", path, capture=True)
-        caps = outcome["capabilities"]
-        checked(caps["inspection"] == "metadata-only" and caps["atmosphereScope"] == scope and
-                caps["nativeAtmosphereRecords"] == records and before == digest(path), item)
-    note("Portable recognized the four Studio environment exports and preserved the original bytes.")
-    ui = smoke_ui(studio, "workbench-v1", "checks.txt")
-    package, = (ui / "release").rglob("*.sly3mod")
-    doc = run(cli, "inspect", package, "--region", "both", capture=True)
-    checked(doc["regions"] == ["Europe", "USA"] and doc["capabilities"]["inspection"] == "validated-package"
-            and not doc["runtimeTested"], "Expected one approved-format guest for both regions")
-    note("The workbench produced one PAL and USA package. The game was not started.")
+    failures = []
+    for label, probe in (
+        ("PAL and USA", lambda: run(sys.executable, "-B", SDK / "portable/test_dual_levels.py", standard, cli, timeout=900)),
+        ("Model Studio", lambda: smoke_ui(studio, "model-studio", "checks.txt")),
+        ("Atmospheres", lambda: test_levels(studio, cli)),
+        ("Workbench", lambda: test_workbench(studio, cli)),
+    ):
+        try:
+            probe()
+            note(f"{label} checks passed.")
+        except Exception as error:
+            error.add_note(label)
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup("Studio checks failed", failures)
 
 
 if __name__ == "__main__":
