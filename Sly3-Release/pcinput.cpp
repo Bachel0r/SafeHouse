@@ -14,7 +14,9 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 
 #include "display.h"
 #include "frontend.h"
+#include "codepanel3.h"
 #include "game/dial3.h"
+#include "game/viewer3.h"
 #include "hackmouse.h"
 #include "joy.h"
 #include "menu.h"
@@ -571,10 +573,22 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // changes. A skippable scene (a binocucom talk, a cinematic, as Sly 2's): the pad is hidden and holding the screen
     // skips; a scene that waits for a button keeps the pad
     if (!g_fMovieTouchContext)
-        cane::mobile::setTouchContext(FCutsceneActive() && !FSkipCutWaitsForButton() && !FMouseMenuUp()
-                                          ? cane::mobile::TouchContext::Cinematic   // (a talk also locks the pad: before fMenu)
-                                      : fMenu ? cane::mobile::TouchContext::Menu
-                                      : cane::mobile::TouchContext::Gameplay);
+    {
+        using cane::mobile::TouchContext;
+        TouchContext context = fMenu ? TouchContext::Menu : TouchContext::Gameplay;
+        if (!FMouseMenuUp())
+        {
+            if (sly3::FViewerInputActive3()) context = TouchContext::Gameplay;
+#if defined(__ANDROID__)
+            else if (sly3::FCodePanelInputActive3()) context = TouchContext::CodePanel;
+            else if (sly3::FSafeDialInputActive3()) context = TouchContext::SafeDial;
+#else
+            else if (sly3::FCodePanelInputActive3()) context = TouchContext::Menu;
+#endif
+            else if (FCutsceneActive() && !FSkipCutWaitsForButton()) context = TouchContext::Cinematic;
+        }
+        cane::mobile::setTouchContext(context);
+    }
 #endif
     const bool fGadgetMenuBindings = sly2actions::profile.enabled && FGadgetMenuShown();
     auto isMenuGadgetSlot = [&](int button) {
@@ -701,6 +715,13 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
     // A held movement binding turns the safe instead of holding the stick at one angle.
     const bool fDial = sly3::FSafeDialInputActive3() && !fMenu && !FDebugMenuOpen();
     s_safeDialKeyboardTurn = fDial ? int(afKey[PCA_Right]) - int(afKey[PCA_Left]) : 0;
+#if defined(__ANDROID__)
+    // Touch arrows turn continuously at the same speed as keyboard input.
+    // Regular controllers still turn by moving the stick around its gate.
+    if (fDial && FTouchPadActive())
+        s_safeDialKeyboardTurn = int(gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] == GLFW_PRESS)
+                              - int(gp.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] == GLFW_PRESS);
+#endif
     if (!fDial)
     {
         if (afKey[PCA_Left] && !afKey[PCA_Right]) xl = -1.0f;

@@ -114,7 +114,7 @@ bool touchInputRecently();
 void setTouchControlsVisible(bool visible);
 // What the on-screen pad should offer: the whole pad during play, the D-pad
 // and menu keys while paused, only the skip/advance keys during movies.
-enum class TouchContext : int { Gameplay = 0, Menu = 1, Cinematic = 2, Native = 3 };   // (Native: the game draws its own, Bentley-Release/game/touch.cpp)
+enum class TouchContext : int { Gameplay = 0, Menu = 1, Cinematic = 2, Native = 3, CodePanel = 4, SafeDial = 5 };   // (Native: the game draws its own, Bentley-Release/game/touch.cpp)
 // Cheap to call every frame: Java is only notified when the context changes.
 void setTouchContext(TouchContext context);
 // The device's vibrator at this strength (0..255; 0 stops it). Call it every frame a motor runs: the strength is

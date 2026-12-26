@@ -237,6 +237,47 @@ public class TouchLayoutTest {
         assertFalse(buttons[TouchLayout.B]); // the held finger is released when the scene ends
     }
 
+    @Test public void locksUseArrowsWithoutSkipOrStaleTouches() {
+        TouchLayout l = phone();
+        l.setContext(TouchLayout.CONTEXT_CINEMATIC);
+        tap(l, l.width * .5f, l.height * .5f);
+        assertTrue(buttons[TouchLayout.B]);
+        l.setContext(TouchLayout.CONTEXT_CODE_PANEL);
+        l.compute(axes, buttons);
+        assertFalse(buttons[TouchLayout.B]);
+        assertFalse(l.visible(TouchLayout.STICK));
+        assertTrue(l.visible(TouchLayout.DPAD));
+        assertTrue(l.visible(TouchLayout.FACE));
+        assertTrue(l.visible(TouchLayout.START_KEY));
+        assertFalse(l.visible(TouchLayout.CAMERA));
+        assertFalse(l.visible(TouchLayout.EDIT));
+        int[] keys = {TouchLayout.UP, TouchLayout.RIGHT, TouchLayout.DOWN, TouchLayout.LEFT};
+        for (int d = 0; d < 4; d++) {
+            l.cancelAll();
+            tap(l, l.dpadX(d), l.dpadY(d));
+            assertTrue(l.showDirection(d));
+            for (int i = 0; i < 4; i++) assertEquals(i == d, buttons[keys[i]]);
+        }
+        l.cancelAll();
+        tap(l, (l.dpadX(0) + l.dpadX(1)) / 2, (l.dpadY(0) + l.dpadY(1)) / 2);
+        assertTrue(buttons[TouchLayout.UP] ^ buttons[TouchLayout.RIGHT]);
+        l.setContext(TouchLayout.CONTEXT_SAFE_DIAL);
+        l.compute(axes, buttons);
+        for (int key : keys) assertFalse(buttons[key]);
+        for (int d = 0; d < 4; d++) {
+            boolean turn = d == 1 || d == 3;
+            assertEquals(turn, l.showDirection(d));
+            l.cancelAll();
+            tap(l, l.dpadX(d), l.dpadY(d));
+            l.compute(axes, buttons);
+            for (int i = 0; i < 4; i++) assertEquals(turn && i == d, buttons[keys[i]]);
+        }
+        l.setContext(TouchLayout.CONTEXT_GAMEPLAY);
+        l.compute(axes, buttons);
+        for (int key : keys) assertFalse(buttons[key]);
+        assertTrue(l.visible(TouchLayout.STICK));
+    }
+
     @Test public void stickClickButtons() {
         TouchLayout l = phone();
         tap(l, l.x[TouchLayout.L3], l.y[TouchLayout.L3]); assertTrue(buttons[TouchLayout.L3_BUTTON]); l.cancelAll();

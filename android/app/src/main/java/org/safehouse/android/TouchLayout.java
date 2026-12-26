@@ -15,7 +15,8 @@ final class TouchLayout {
     static final int CONTEXT_GAMEPLAY = 0, CONTEXT_MENU = 1, CONTEXT_CINEMATIC = 2,
         // The game draws and reads its own touch controls (Bentley's Hackpack, Bentley-Release/game/touch.cpp): this
         // overlay shows nothing and lets every touch through to the game's surface.
-        CONTEXT_NATIVE = 3;
+        CONTEXT_NATIVE = 3,
+        CONTEXT_CODE_PANEL = 4, CONTEXT_SAFE_DIAL = 5;
     // Elements. FACE and DPAD are four-button clusters.
     static final int STICK = 0, CAMERA = 1, FACE = 2, DPAD = 3, L1 = 4, L2 = 5, R1 = 6, R2 = 7,
         SELECT = 8, START_KEY = 9, CHAT = 10, EDIT = 11, L3 = 12, R3 = 13,
@@ -66,8 +67,10 @@ final class TouchLayout {
     int context() { return context; }
     /** Changes the visible set; fingers on elements that disappear are released. */
     void setContext(int value) {
-        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_NATIVE) value = CONTEXT_GAMEPLAY;
+        if (value < CONTEXT_GAMEPLAY || value > CONTEXT_SAFE_DIAL) value = CONTEXT_GAMEPLAY;
         if (value == context) return;
+        // Never carry a held skip, pan, turn or confirm into the next control surface.
+        if (isLock() || value == CONTEXT_CODE_PANEL || value == CONTEXT_SAFE_DIAL) cancelAll();
         context = value;
         for (int i = 0; i < MAX_POINTERS; ++i)
             if (pointerId[i] >= 0 && target[i] != NO_TARGET && !usable(target[i])) target[i] = NO_TARGET;
@@ -76,6 +79,9 @@ final class TouchLayout {
         // SafeHouse is single-player: ThiefRush's chat key (CHAT) is never shown or pressed.
         if (element == CHAT || element == HOLD) return false;
         switch (context) {
+        case CONTEXT_CODE_PANEL:
+        case CONTEXT_SAFE_DIAL:
+            return element == DPAD || element == FACE || element == START_KEY;
         case CONTEXT_MENU:
             return element != STICK && element != CAMERA && element != L3 && element != R3;
         case CONTEXT_CINEMATIC:
@@ -86,10 +92,12 @@ final class TouchLayout {
             return element != DPAD && element != EDIT;
         }
     }
+    private boolean isLock() { return context == CONTEXT_CODE_PANEL || context == CONTEXT_SAFE_DIAL; }
+    boolean showDirection(int d) { return context != CONTEXT_SAFE_DIAL || d == 1 || d == 3; }
     // The stick also works invisibly around the menu D-pad for analog menus.
     private boolean usable(int element) {
         if (element == HOLD) return context == CONTEXT_CINEMATIC;
-        if (element == STICK) return context != CONTEXT_CINEMATIC && context != CONTEXT_NATIVE;
+        if (element == STICK) return !isLock() && context != CONTEXT_CINEMATIC && context != CONTEXT_NATIVE;
         return visible(element);
     }
 
@@ -338,6 +346,11 @@ final class TouchLayout {
         if (ox * ox + oy * oy > reach * reach) return;
         // The center of the cluster selects nothing rather than a random button.
         if (ox * ox + oy * oy < (spacing * .3f) * (spacing * .3f)) return;
+        // A diagonal touch must not move to a new digit and edit it in the same step.
+        if (ids == DPAD_BUTTONS && isLock()) {
+            if (showDirection(best)) buttons[ids[best]] = true;
+            return;
+        }
         buttons[ids[best]] = true;
         final float chord = radius * 1.4f;
         if (second >= 0 && secondDistance <= chord * chord) buttons[ids[second]] = true;

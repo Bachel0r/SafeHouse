@@ -314,6 +314,7 @@ final class TouchControls extends View implements InputManager.InputDeviceListen
     private void dpad(Canvas canvas, float alpha) {
         final float half = layout.dpadHalf;
         for (int d = 0; d < 4; ++d) {
+            if (!layout.showDirection(d)) continue;
             final float cx = layout.dpadX(d), cy = layout.dpadY(d);
             final boolean pressed = buttons[TouchLayout.DPAD_BUTTONS[d]];
             rect.set(cx - half, cy - half, cx + half, cy + half);

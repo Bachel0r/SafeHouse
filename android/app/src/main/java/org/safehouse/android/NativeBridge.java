@@ -556,7 +556,7 @@ public final class NativeBridge {
             UI.post(() -> ((GameActivity)current).setTouchControlsVisible(visible));
         }
     }
-    /** TouchLayout.CONTEXT_*: gameplay, menu or cinematic. Sent only on change. */
+    /** TouchLayout.CONTEXT_* for gameplay, menus, films and interactive controls. Sent only on change. */
     public static void setTouchContext(int context) {
         Activity current = activity;
         if (current instanceof GameActivity) UI.post(() -> ((GameActivity)current).setTouchContext(context));

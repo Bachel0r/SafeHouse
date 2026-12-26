@@ -529,9 +529,10 @@ def build_program(root, key, files, defines, directory, out_dir, glslang):
                 b = s['binding']
                 decl.append(f'#define {name} {s["type"]}({array}[caneTex_{b}.x], caneSamplers[caneTex_{b}.y])')
         if 'BINDLESS' in defines:
-            # (the layer's texture handles: x the image's slot, y the sampler's)
+            # Keep both slot indices non-uniform. The sampled image operand itself also
+            # needs NonUniform when a merged draw uses different texture/sampler pairs.
             src = re.sub(r'\bsampler2D\(\s*(\w+)\s*\)',
-                         r'sampler2D(caneTex2D[nonuniformEXT(\1.x)], caneSamplers[nonuniformEXT(\1.y)])', src)
+                         r'nonuniformEXT(sampler2D(caneTex2D[nonuniformEXT(\1.x)], caneSamplers[nonuniformEXT(\1.y)]))', src)
         if 'CANE_FETCH' in defines and stage == 'frag':
             decl.append(f'layout(input_attachment_index = 0, set = {SET_BUFFERS}, binding = 16) uniform subpassInput caneFbFetch;')
         if spec_here:

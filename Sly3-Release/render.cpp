@@ -6124,6 +6124,8 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         return {ix0, iy0, ix1 - ix0, iy1 - iy0};
     };
 #endif
+    // Pass teardown and index uploads both unbind the VAO. Rebind on the first pulled draw of each eye.
+    s_vaoPullCur = 0;
     // (measurement: SLY2N_ALPHASTAT, OpenGL only, the main pass without VR)
     ALPHASTAT& astat = AlphaStat();
     if (astat.every > 0 && !ppackets && !psv && pv.irtgt < 0 && !pv.fForeground && ++astat.cpass % astat.every == 0)
@@ -6437,7 +6439,24 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             useGlob(1);
             if (glGlobShaderVol.ID)
                 s_volframe = {matWorldToClip, cam.pos, cam.Dir(), Vec4FromRgba(opts.rgbaFog, 1.0f / 255.0f)};
-            DrawProjVolume(cmd);
+            // A textured beam must not inherit the previous material's fog. Its alpha blend
+            // fades to the scene fog, while an additive beam fades to zero contribution.
+            {
+                const uint8_t flags = cmd.psub->pshd->grfshd;
+                const int previousFog = s_globinhLast.fFogBlack;
+                const bool changeFog = (flags & 2) && previousFog != (flags & 1);
+                if (changeFog)
+                {
+                    s_globinhLast.fFogBlack = flags & 1;
+                    SyncGlobInherited(sc, ppkBind);
+                }
+                DrawProjVolume(cmd);
+                if (changeFog)
+                {
+                    s_globinhLast.fFogBlack = previousFog;
+                    SyncGlobInherited(sc, ppkBind);
+                }
+            }
             fDateMarked = false;   // (its mask is the stencil's bit 7, cleared after)
             sc.Invalidate();
             ++g_renderstats.cbatch;
