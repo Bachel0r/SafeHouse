@@ -1,4 +1,4 @@
-# Only the Android and Switch entry points include this file. Keep the three
+# Android, iOS and Switch use the same permission gate. Keep the three
 # capabilities in step, including when a parent option is explicitly disabled.
 include("${CMAKE_CURRENT_LIST_DIR}/sly3-guest-platform.cmake")
 include(CMakeDependentOption)
@@ -20,7 +20,7 @@ function(cane_mobile_sly3_launcher target)
     target_sources(${target} PRIVATE "${reader}")
     target_compile_definitions(${target} PRIVATE CANE_MOBILE_GUEST=1)
     set_property(SOURCE "${reader}" APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
-    if(ANDROID)
+    if(ANDROID OR CANE_IOS)
       set(lang_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../launcher/editor/lang")
       file(GLOB lang_files CONFIGURE_DEPENDS "${lang_dir}/*.json")
       set(lang_header "${CMAKE_BINARY_DIR}/generated/launcher_editor_lang.h")

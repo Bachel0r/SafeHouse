@@ -116,9 +116,17 @@ class Sly3ModPage {
             auto* dialog = ImGuiFileDialog::Instance();
             if (dialog->Display("sly3-archive", ImGuiWindowFlags_NoCollapse,
                     {std::min(limit.x, px(630)), std::min(limit.y, px(390))}, limit)) {
-                if (dialog->IsOk() && !busy) edit([file = path(dialog->GetFilePathName())](auto& lib, auto& why, const auto&) {
-                    return lib.importFile(file, why);
-                });
+                if (dialog->IsOk() && !busy) {
+#ifdef CANE_MOBILE_GUEST
+                    edit([file = path(dialog->GetFilePathName()), slot = pending](auto& lib, auto& why, const auto&) {
+                        return lib.prepareImport(file, *slot, why);
+                    });
+#else
+                    edit([file = path(dialog->GetFilePathName())](auto& lib, auto& why, const auto&) {
+                        return lib.importFile(file, why);
+                    });
+#endif
+                }
                 dialog->Close();
                 picker = false;
             }
@@ -204,7 +212,7 @@ class Sly3ModPage {
 
 public:
     Sly3ModPage(LauncherBackend& b, Job& j, Shell& s, bool simulated) : backend(b), job(j), shell(s), fixture(simulated) {}
-#if defined(CANE_ANDROID) && defined(CANE_BUNDLED_JETPACK)
+#ifdef CANE_BUNDLED_JETPACK
     // Seeding never writes an approval. A revoked or removed sample stays off.
     void seedInstalledJetpack() {
         if (fixture) return;
