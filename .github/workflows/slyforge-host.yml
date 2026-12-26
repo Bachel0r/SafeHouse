@@ -1,10 +1,12 @@
 name: SlyForge host (Windows x64)
+run-name: ${{ inputs.host_run && 'Assemble SlyForge Studio' || 'SlyForge host (Windows x64)' }}
 on:
   push:
     branches: [main, feature/slyforge-astra-studio]
     paths:
       - '.github/workflows/slyforge-host.yml'
       - 'CMakeLists.txt'
+      - 'scripts/ffmpeg-minimal.sh'
       - '.gitmodules'
       - 'Sly1'
       - 'Sly3-Release/**'
@@ -20,6 +22,15 @@ on:
       - 'downloads/slyforge-sdk/samples/npc-arena/USA/dist/npc-arena.sly3mod'
       - '!**/*.md'
   workflow_dispatch:
+    inputs:
+      host_run:
+        description: To assemble an offline Studio installer, enter the successful host run of this commit. Leave blank to build the host.
+        required: false
+        type: string
+      workbench_run:
+        description: Matching Workbench run for offline assembly. Leave blank for automatic selection.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -29,7 +40,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  installer:
+    if: github.event_name == 'workflow_dispatch' && inputs.host_run != ''
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/slyforge-studio-full.yml
+    with:
+      host_run: ${{ inputs.host_run }}
+      workbench_run: ${{ inputs.workbench_run }}
+
+  ffmpeg:
+    if: github.repository == 'Mr-Shakos/SafeHouse' && !inputs.host_run && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-astra-studio')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: scripts/ffmpeg-minimal.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Install assembler for x64
+        run: sudo apt-get update && sudo apt-get install -y nasm
+      - name: LLVM/MinGW cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/llvm-mingw.tar.xz
+          key: llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64
+      - name: LLVM/MinGW 20260616 (UCRT)
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/llvm-mingw.tar.xz"
+          [ -f "$archive" ] || curl -fsSL https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64.tar.xz -o "$archive"
+          echo "534b92e067b22a6b4441f48ae9240a3341b17825d04d577eab0cf85c44b4deda  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/llvm-mingw"
+          tar -xf "$archive" -C "$RUNNER_TEMP/llvm-mingw" --strip-components=1
+          echo "CANE_MINGW_ROOT=$RUNNER_TEMP/llvm-mingw" >> "$GITHUB_ENV"
+      - name: FFmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ffmpeg-minimal-windows-llvm-mingw-20260616-${{ hashFiles('scripts/ffmpeg-minimal.sh') }}
+      - name: FFmpeg (scripts/ffmpeg-minimal.sh, cross-built)
+        run: scripts/ffmpeg-minimal.sh windows "$RUNNER_TEMP/ffmpeg"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: slyforge-ffmpeg-7.1.1-windows-x64
+          path: ${{ runner.temp }}/ffmpeg/
+          if-no-files-found: error
+          retention-days: 1
+
   host:
+    needs: ffmpeg
     if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-astra-studio')
     runs-on: windows-2022
     timeout-minutes: 100
@@ -49,6 +112,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/host-downloads
           key: slyforge-win64-llvm20260616-glslang16.7.0-ccache4.12.2-ninja1.13.2
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: slyforge-ffmpeg-7.1.1-windows-x64
+          path: ${{ runner.temp }}/ffmpeg
 
       - name: Verify and unpack the Windows tools
         shell: pwsh
@@ -105,6 +173,7 @@ jobs:
             -DCANE_BUILD_SLY3=ON -DCANE_BUILD_LAUNCHER=ON -DBUILD_TESTING=ON `
             -DSLY_RUNTIME=ON -DSLY_RUNTIME_WASM=ON -DSLY_RUNTIME_BEHAVIOR=ON -DSLY_LEGACY_GADGETS=OFF `
             -DSLY3_EDITOR=ON -DSLY3_SDK_EDITOR_MODULE=ON -DSLY3_VULKAN=ON "-DSLY3N_GLSLANG=$env:HOST_GLSLANG" `
+            "-DCANE_FFMPEG_ROOT=$env:RUNNER_TEMP/ffmpeg" `
             "-DSAFEHOUSE_VERSION=" "-DCANE_GIT_HASH=$commit"
           if ($LASTEXITCODE) { throw 'CMake configuration failed' }
           if (!(Select-String -Quiet -SimpleMatch -Pattern '#define SAFEHOUSE_VERSION ""' -Path build/host/generated/safehouse_version.h)) {
@@ -146,6 +215,8 @@ jobs:
           deps = manifest.read_text(encoding='utf-8-sig').splitlines()
           if not deps or any(not re.fullmatch(r'[A-Za-z0-9._+-]+\.dll', d, re.I) for d in deps):
               raise SystemExit('Missing or invalid Playtest dependency list')
+          if 'avcodec-61.dll' not in {d.lower() for d in deps}:
+              raise SystemExit('Expected the minimal FFmpeg 7.1.1 runtime')
           for name in ['Sly3-Release.exe', 'SlyForgeWorldEditor.dll', manifest.name, *deps]:
               shutil.copy2(editor / name, host / name)
           shutil.copy2(build / 'bin/safehouse.exe', host)

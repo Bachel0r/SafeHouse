@@ -124,6 +124,11 @@ public partial class BlenderStudioWindow
             Check(rows.Length == 33 && motion is { Channels.Length:21, Error:null } &&
                 lips.Length == 2 && jets.Length == 2 && current.Recipe.Name == "Astra Jetpack Pro",
                 "Pro is the default with two animated exhausts");
+            var rotated = Matrix3D.Identity;
+            rotated.Rotate(new Quaternion(new Vector3D(0,1,0), -90));
+            rotated.Translate(new Vector3D(10, -20, 85));
+            var rear = MountView(new MatrixTransform3D(rotated));
+            Check(rear.X < -1 && rear.Y > 0 && rear.Z > 0, "camera looks at the mounted jetpack face");
             Position.Value = .5;
             await Shot("pro",1270,820);
             TabFx.IsChecked = true;
@@ -133,6 +138,9 @@ public partial class BlenderStudioWindow
             {
                 ViewBody.IsChecked = true;
                 await Shot("pro-mount",1180,760);
+                var axis = ObjectModel.Transform.Transform(new Vector3D(0,0,1));
+                Check(View.Camera is PerspectiveCamera camera && Vector3D.DotProduct(axis,camera.LookDirection) < 0,
+                    "the rig cannot hide the jetpack behind its torso");
                 ViewModel.IsChecked = true;
             }
             SelectTemplate(false);

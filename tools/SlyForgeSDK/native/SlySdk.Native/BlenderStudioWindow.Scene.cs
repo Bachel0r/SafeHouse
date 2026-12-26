@@ -176,6 +176,19 @@ public partial class BlenderStudioWindow
         if (ViewUV.IsChecked == true) ViewModel.IsChecked = true;
         Fit();
     }
+
+    // Both jetpack templates face +Z in model space. A tail or other accessory
+    // can move the centre of the character's bounding box behind the jetpack.
+    // Frame the outside of the attachment in its actual mounted orientation.
+    private static Vector3D MountView(Transform3D mount)
+    {
+        var face = mount.Transform(new Vector3D(0,0,1));
+        face.Y = 0;
+        if (face.LengthSquared < 1e-10) return new Vector3D(.63,.39,1.9);
+        face.Normalize();
+        return new Vector3D(1.7*face.X + .8*face.Z, .42, 1.7*face.Z - .8*face.X);
+    }
+
     private void Fit(bool detail = false)
     {
         if (parts.Length == 0) return;
@@ -186,15 +199,7 @@ public partial class BlenderStudioWindow
         double aspect = Math.Clamp(View.ActualWidth/Math.Max(1, View.ActualHeight),.25,6);
         var center = new Point3D(bounds.X + bounds.SizeX/2, bounds.Y + bounds.SizeY/2, bounds.Z + bounds.SizeZ/2);
         if (!detail && !Body && current.Recipe.Flames) center.Y -= size*(lips.Length == 2 ? .23 : .115);
-        var offset = Body ? new Vector3D(1.05,.42,1.9) : new Vector3D(.63,.39,1.9);
-        if (Body && !detail && Character.Content is { } character)
-        {
-            var body = character.Bounds;
-            var pack = ObjectModel.Transform.TransformBounds(extents);
-            var v = new Vector3D(pack.X + pack.SizeX/2 - body.X - body.SizeX/2,0,
-                                 pack.Z + pack.SizeZ/2 - body.Z - body.SizeZ/2);
-            if (v.Length > .02) { v.Normalize(); offset = new(1.7*v.X + .8*v.Z,.42,1.7*v.Z - .8*v.X); }
-        }
+        var offset = Body ? MountView(ObjectModel.Transform) : new Vector3D(.63,.39,1.9);
         offset.Normalize();
         double width = bounds.SizeX*Math.Abs(offset.Z) + bounds.SizeZ*Math.Abs(offset.X);
         double height = bounds.SizeY + (detail || Body || !current.Recipe.Flames ? .08 : lips.Length == 2 ? .64 : .42) * size;
