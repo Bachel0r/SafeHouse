@@ -50,6 +50,7 @@
 #include "../android_drivers.h"
 #endif
 #include "widgets.h"
+#include "shader_materials.h"
 
 namespace cane::ui {
 // GLFW key name as the game prints it, with friendlier names for the
@@ -268,7 +269,8 @@ public:
         // Title row with the save state on the right.
         const ImVec2 titlePos = ImGui::GetCursorPos();
         const std::string subtitle = trf("Game settings apply to %s. Changes are saved at once.", cane::game(m_game).title);
-        titleBar(tr("Settings"), false, subtitle.c_str());
+        const bool smallGraphics = m_game == GameId::Sly3 && category == Graphics && ImGui::GetContentRegionAvail().y < px(360);
+        titleBar(tr("Settings"), false, smallGraphics ? nullptr : subtitle.c_str());
         saveIndicator(titlePos);
         const ImVec2 area = ImGui::GetContentRegionAvail();
         const float railW = std::min(px(220), std::floor(area.x * 0.24f));
@@ -379,6 +381,7 @@ private:
         }
         m_nextPoll = ImGui::GetCurrentContext() ? ImGui::GetTime() + 0.5 : 0.0;
         m_debug = readDebugMode();
+        if (m_game == GameId::Sly3) loadMaterials();
     }
     void poll() {
         if (ImGui::GetTime() < m_nextPoll || capturing()) return;
@@ -386,6 +389,7 @@ private:
         std::error_code ec;
         const auto now = fs::last_write_time(file(), ec);
         if ((ec ? fs::file_time_type{} : now) != m_mtime) load();
+        else if (m_game == GameId::Sly3 && category == Graphics) loadMaterials();
         if (actionGame()) {
             const auto actionsNow = fs::last_write_time(actionPath(), ec);
             if ((ec ? fs::file_time_type{} : actionsNow) != m_actionMtime) load();
@@ -689,7 +693,9 @@ private:
             if (!shown(i)) continue;
             ImGuiWindow* window = ImGui::GetCurrentWindow();
             const ImGuiID id = window->GetID(names[static_cast<size_t>(i)]);
-            const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + width, window->DC.CursorPos.y + px(48) });
+            const bool materialPage = m_game == GameId::Sly3 && category == Graphics;
+            const float available = materialPage ? std::min(width, ImGui::GetContentRegionAvail().x) : width;
+            const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + available, window->DC.CursorPos.y + px(48) });
             ImGui::ItemSize(bb.GetSize());
             if (!ImGui::ItemAdd(bb, id)) continue;
             bool hovered = false, held = false;
@@ -700,9 +706,14 @@ private:
                 setFocus(id, window, !input::tracker().lastWasMouse());
                 focusRequested() = false;
             }
-            // Right moves into the category's rows.
-            if (ImGui::IsItemFocused() && navRightPressed()) m_focusRows = true;
             const bool selected = category == i;
+            // A scrollable rail can briefly have no NavId when the pad moves
+            // from a clipped item. The selected category still owns Right.
+            const bool clipped = materialPage && selected && GImGui->NavWindow == window && !GImGui->NavId;
+            if ((ImGui::IsItemFocused() || clipped) && navRightPressed()) {
+                if (clipped) ImGui::NavMoveRequestCancel();
+                m_focusRows = true;
+            }
             auto* dl = window->DrawList;
             if (selected) {
                 dl->AddRectFilled(bb.Min, bb.Max, ink(color::raised), px(8));
@@ -710,25 +721,44 @@ private:
             } else if (hovered)
                 dl->AddRectFilled(bb.Min, bb.Max, ink(color::surface), px(8));
             ImFont* font = selected ? fonts().tab : fonts().body;
-            dl->AddText(font, font->FontSize, { bb.Min.x + px(18), std::round(bb.GetCenter().y - font->FontSize * 0.5f) },
-                        ink(selected ? color::text : hovered ? color::text : color::text2), tr(names[static_cast<size_t>(i)]));
+            const char* label = tr(names[static_cast<size_t>(i)]);
+            const float inset = available < width ? px(10) : px(18);
+            if (available < width && measure(font, label).x > available - inset - px(4)) font = fonts().caption;
+            dl->AddText(font, font->FontSize, { bb.Min.x + inset, std::round(bb.GetCenter().y - font->FontSize * 0.5f) },
+                        ink(selected ? color::text : hovered ? color::text : color::text2), label);
             focusRing(bb, id, px(8));
             recordLayout(names[static_cast<size_t>(i)], bb);
         }
         ImGui::EndChild();
     }
     void describe(const char* help) {
-        if (ImGui::IsItemFocused() || ImGui::IsItemHovered()) m_help = help;
+        if (ImGui::IsItemFocused() || ImGui::IsItemHovered()) {
+            m_help = help;
+            if (m_game == GameId::Sly3 && category == Graphics && ImGui::GetWindowWidth() < px(432) && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+                if (ImGui::BeginTooltip()) {
+                    ImGui::PushTextWrapPos(px(280));
+                    ImGui::TextUnformatted(help);
+                    ImGui::PopTextWrapPos();
+                    ImGui::EndTooltip();
+                }
+            }
+        }
     }
     void pane(float width, float height, bool gameRunning) {
         beginCard("settings-pane", { width, height }, 0);
-        const float padX = px(24);
-        ImGui::SetCursorPos({ padX, px(20) });
-        ImGui::BeginGroup();
-        heading(tr(names[static_cast<size_t>(category)]));
-        tighten(8);
-        textWrapped(tr(blurbs[static_cast<size_t>(category)]), fonts().caption, color::muted);
-        ImGui::EndGroup();
+        // With a large UI scale the repeated category heading can leave less
+        // than a full row in view. Keep the selected category in the rail.
+        const bool compact = m_game == GameId::Sly3 && category == Graphics && height < px(320);
+        const bool narrow = m_game == GameId::Sly3 && category == Graphics && width < px(440);
+        const float padX = px(narrow ? 12 : 24);
+        ImGui::SetCursorPos({ padX, px(compact ? 6 : 20) });
+        if (!compact) {
+            ImGui::BeginGroup();
+            heading(tr(names[static_cast<size_t>(category)]));
+            tighten(8);
+            textWrapped(tr(blurbs[static_cast<size_t>(category)]), fonts().caption, color::muted);
+            ImGui::EndGroup();
+        }
         const bool systemCategory = category <= Interface;
         const bool locked = systemCategory && gameRunning;
         const bool readOnly = systemCategory && m_result == settings::LoadResult::Newer;
@@ -784,9 +814,9 @@ private:
         auto* dl = ImGui::GetWindowDrawList();
         dl->AddLine({ p.x, p.y }, { p.x + width, p.y }, ink(color::divider), px(1));
         // (wider when the translation of "Restore defaults" is: the help text wraps in what is left)
-        const float restoreW = std::min(std::max(px(180), measure(fonts().body, tr("Restore defaults")).x + px(18 + 10 + 24)), std::floor(width * 0.45f));
-        const float wrap = width - padX * 2 - restoreW - px(16);
-        const char* help = m_help.empty() ? "" : m_help.c_str();
+        const float restoreW = narrow ? width - padX * 2 : std::min(std::max(px(180), measure(fonts().body, tr("Restore defaults")).x + px(18 + 10 + 24)), std::floor(width * 0.45f));
+        const float wrap = narrow ? 0 : width - padX * 2 - restoreW - px(16);
+        const char* help = narrow || m_help.empty() ? "" : m_help.c_str();
         const auto t = fonts().caption->CalcTextSizeA(fonts().caption->FontSize, FLT_MAX, wrap, help);
         dl->AddText(fonts().caption, fonts().caption->FontSize, { p.x + padX, std::round(p.y + (footer - t.y) * 0.5f) },
                     ink(color::text2), help, nullptr, wrap);
@@ -877,6 +907,11 @@ private:
         default: return;
         }
         commit();
+        if (category == Graphics && m_game == GameId::Sly3 && writable() && m_saveOk && m_materialsReady) {
+            auto defaults = m_materials;
+            defaults.pbr = defaults.parallax = 100;
+            saveMaterials(defaults, true);
+        }
     }
 
     // ------------------------------------------------------------ rows
@@ -1132,6 +1167,31 @@ private:
         }
 #endif
     }
+    slyforge::packs::Library shaderLibrary() const {
+        slyforge::packs::Library library;
+        library.root = m_backend.userDir(GameId::Sly3) / "Mods";
+        return library;
+    }
+    void loadMaterials() {
+        if (m_fixture) return;
+        try {
+            m_materials = shaderLibrary().selection();
+            m_materialsReady = true;
+        } catch (const std::exception&) {
+            m_materialsReady = false;
+        }
+    }
+    void saveMaterials(const slyforge::packs::Choice& edited, bool reset) {
+        if (!writable()) return;
+        try {
+            m_materials = savePackChanges(shaderLibrary(), m_materials, edited, reset);
+            m_saveOk = true;
+            m_savedAt = ImGui::GetTime();
+        } catch (const std::exception&) {
+            m_saveOk = false;
+            loadMaterials();
+        }
+    }
     void graphicsRows() {
         if (hackpack()) return hackpackGraphicsRows(), rendererRow();
         internalResolutionRow();
@@ -1176,6 +1236,17 @@ private:
             describe(tr("Native OpenGL may reduce stuttering. Applies when Sly 3 uses OpenGL, after restarting the game."));
         }
 #endif
+        if (m_game == GameId::Sly3) {
+            gap(6);
+            if (!m_materialsReady) {
+                caption(tr("Could not read shader settings."), color::warning);
+                return;
+            }
+            auto edited = m_materials;
+            const bool reset = materialRows(edited);
+            if (reset || edited != m_materials) saveMaterials(edited, reset);
+            return;
+        }
         if (m_game != GameId::Sly1) return;   // (Sly 2 has no fog option)
         // (Sly 1's own Settings.ini keys, platform/sly1_settings.h: the game's PC video options)
         const std::vector<std::string> fogs{ tr("PS2 style"), tr("PS3 style"), tr("Off") };
@@ -2991,6 +3062,8 @@ public:
     }
 
 private:
+    slyforge::packs::Choice m_materials;
+    bool m_materialsReady = true;
     LauncherBackend& m_backend;
     Job& m_job;
     GLFWwindow* m_window;

@@ -12,6 +12,7 @@
 #include "mod_archive.h"
 #include "../../platform/sly3_mod_library.h"
 #include "mod_config_editor.h"
+#include "pack_picker.h"
 #include "mod_covers.h"
 #include "mod_sdk.h"
 #include "mod_review.h"
@@ -235,6 +236,7 @@ private:
         beginCard("ed-packages", {0, 0}, 16);
         overline(tr("Installed mod packages"));
         ImGui::BeginDisabled(modBusy());
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
         const float width = ImGui::GetContentRegionAvail().x;
         const float importWidth = measure(fonts().body, tr("Import mod…")).x + px(68);
         if (button(tr("Import mod…"), Tone::Secondary, {std::min(width, importWidth), px(32)}, Icon::Folder)) startModPicker();
@@ -253,6 +255,20 @@ private:
             }
         }
 #endif
+        if (sly3()) {
+            const auto& lang=slyforge::packs::labels(l10n::current());
+            const auto next = [&](const char* label) {
+                if (ImGui::GetItemRectMax().x + px(56) + measure(fonts().body,label).x < right)
+                    ImGui::SameLine(0,px(8));
+                return button(label, Tone::Secondary, {std::min(width, measure(fonts().body, label).x + px(48)), px(32)});
+            };
+            for (const auto& pkg:m_packages)
+                if (pkg.managedBySdk && pkg.id==slyforge::packs::engine && pkg.sdkEnabled.value_or(false)) {
+                    if (next(lang.shaders)) m_picker.open(modsDir(),pkg.dir);
+                    break;
+                }
+            if (next(lang.resources)) m_picker.open(modsDir());
+        }
         ImGui::EndDisabled();
         if (sly3() && !modguest::supported()) caption(tr("Mods with program code do not run on this device. Other mods do."));
         if (m_modImport.valid()) caption(tr("Importing mod package…"));
@@ -272,6 +288,7 @@ private:
         if (sly3()) {
             drawRemoval();
             m_configEditor.draw(m_status);
+            m_picker.draw();
             if (auto review = m_review.draw()) startSdk(modsdk::Action::Approve, {}, {}, std::move(review));
         }
         if (!sly3() && !m_status.empty()) {
@@ -894,6 +911,7 @@ private:
     std::vector<cane::mods::PackageConflict> m_conflicts;
     ModCoverCache m_modCovers;
     ModConfigEditor m_configEditor;
+    PackPicker m_picker;
     filedialog::Async m_modPicker;
     bool m_modPickerOpen = false;
     std::future<cane::mods::Manifest> m_modImport;

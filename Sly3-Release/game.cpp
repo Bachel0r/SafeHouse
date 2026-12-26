@@ -114,6 +114,7 @@ extern uint32_t g_uRandState;  // xfmath.cpp
 #if defined(_WIN32)
 #include "mod_atmosphere.h"
 #include "mod_atmosphere_io.h"
+#include "shader_engine.h"
 #endif
 #endif
 #include "mod_vehicle_appearance.h"
@@ -1159,7 +1160,10 @@ int RunGame(const GAMEOPTS& go)
     // Only the child process launched by Studio inherits the reviewed scene profile.
     // Bind it to one world so transitions and the front end retain their own settings.
     slyforge::Atmosphere studioAtmosphere;
+    slyforge::packs::Effect shaderPacks;
+    shaderPacks.start();
     const int studioRecord = g_transition.iwrecCur;
+    const int canalRecord = g_disc.IworldFromName("v_canal");
     if (const char* path = std::getenv("SLY3_STUDIO_ATMOSPHERE"); path && *path)
     {
         const wchar_t* wide = _wgetenv(L"SLY3_STUDIO_ATMOSPHERE");
@@ -3032,10 +3036,19 @@ int RunGame(const GAMEOPTS& go)
                 }
                 else if (!fEyes)
                 {
+#if defined(_WIN32) && defined(SLY_RUNTIME_BEHAVIOR)
+                    shaderPacks.prepare();
+#endif
                     RenderScene(scene, cam, opts);
 #if defined(SLY_RUNTIME_BEHAVIOR) && defined(_WIN32)
                     if (studioAtmosphere.enabled() && !g_transition.fPending && g_transition.iwrecCur == studioRecord)
                         slyforge::DrawAtmosphere(studioAtmosphere, cam, g_clock.t);
+                    if (!g_transition.fPending) {
+                        const bool canal = !fModPlaytest && !studioAtmosphere.enabled() &&
+                            g_transition.fWorldDataLoaded && canalRecord > 0 &&
+                            g_transition.iwrecCur == canalRecord;
+                        shaderPacks.draw(cam,g_clock.t,canal ? &scene : nullptr);
+                    }
 #endif
                     CMINSET3 view;
                     if (!split3::FActive())
@@ -3202,6 +3215,7 @@ int RunGame(const GAMEOPTS& go)
     vr::Shutdown();
 #if defined(SLY_RUNTIME_BEHAVIOR) && defined(_WIN32)
     if (fDraws && studioAtmosphere.enabled()) slyforge::ReleaseAtmosphere();
+    if (fDraws) shaderPacks.release();
 #endif
     if (fDraws) g_gl.Terminate();
     return 0;

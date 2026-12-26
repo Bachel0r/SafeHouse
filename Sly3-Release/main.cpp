@@ -25,6 +25,10 @@
 #include "langstore.h"
 #include "worldparts.h"
 #include "texmod.h"
+#ifdef SLY_RUNTIME_BEHAVIOR
+#include "../platform/shader_packs.h"
+namespace slyforge::packs { void configureMaterials(const std::filesystem::path&); }
+#endif
 #include "region.h"
 #include "readtrace.h"
 #include "sw.h"
@@ -1117,8 +1121,18 @@ int main(int argc, char** argv)
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (!slyforge::ModLoader::configure(go.fModTestWorld, fNoModPackages, adirModPackage)) return 2;
     if (slyforge::ModLoader::privateLibrary()) g_disc.SetModsDirectory("");
+    if (!fNoModPackages && !modsDir.empty() && !slyforge::ModLoader::privateLibrary() && texturePack.empty()) {
+        const auto pack=slyforge::packs::selectedResources(cane::path(modsDir));
+        if (!pack.empty()) {
+            texturePack=cane::utf8(pack);
+            std::printf("resource-packs: %s\n",cane::utf8(pack.filename()).c_str());
+        }
+    }
 #endif
     g_disc.SetModPackages(!fNoModPackages, adirModPackage);
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!texturePack.empty()) slyforge::packs::configureMaterials(cane::path(texturePack));
+#endif
     SetTexturePackDirectory(texturePack);
     if (command && !std::strcmp(command, "texcache-selftest")) return TextureCacheSelfTest(arg);
     if (command && !std::strcmp(command, "clear-texture-cache")) return ClearTextureCacheCommand();

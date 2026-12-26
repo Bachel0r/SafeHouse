@@ -7,6 +7,9 @@
 #include "simdmat.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/material_api.h"
+#include "runtime/pack_materials.h"
+#include "shader_menu.h"
+void slyforge::packs::configureMaterials(const std::filesystem::path& pack) { materials.configure(pack); }
 #endif
 #include "drawdist.h"
 
@@ -367,6 +370,10 @@ GLuint TexFromSel(const TEXSEL& sel)
         {
             s_mptex[key] = texMod;
             NoteTexMinAlpha(texMod, 0);   // (the replacement's own alpha: not known here)
+#ifdef SLY_RUNTIME_BEHAVIOR
+            if (FTextureIsPackSurface(texMod))
+                slyforge::packs::materials.match(texMod,rgba,sel.pbmp->dx,sel.pbmp->dy,true);
+#endif
             ++g_renderstats.ctexture;
             if (fStats) TexStatsTexture(MsTexStatsNow() - tStats0, true);
             return texMod;
@@ -392,6 +399,9 @@ GLuint TexFromSel(const TEXSEL& sel)
         uint8_t aMin = 255, aMax = 0;
         for (size_t i = 3; i < rgba.size(); i += 4) aMin = std::min(aMin, rgba[i]), aMax = std::max(aMax, rgba[i]);
         NoteTexMinAlpha(tex, rgba.size() >= 4 ? aMin : 0, rgba.size() >= 4 ? int(aMax) : -1);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        if (aMin >= 128 && !rgba.empty()) slyforge::packs::materials.match(tex,rgba,sel.pbmp->dx,sel.pbmp->dy);
+#endif
         ++g_renderstats.ctexture;
         if (fStats) TexStatsTexture(MsTexStatsNow() - tStats0, false);
     }
@@ -3547,6 +3557,9 @@ void FlushInstanceGlobsGpu() { FlushArena(); }
 
 void ResetTextureCache()
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    slyforge::packs::materials.clear();
+#endif
     // (CANE_PULL) the old world's arenas keep their buffers, not their CPU indices: a kept world's guests draw from
     // them sub-draw by sub-draw (RenderPass)
     for (auto& [vao, pa] : s_mppullarena) std::vector<uint32_t>().swap(pa.aindex);
@@ -3624,6 +3637,9 @@ void TakeStreamedTextureMods()
             continue;
         }
         const GLuint texOld = it->second;
+#ifdef SLY_RUNTIME_BEHAVIOR
+        slyforge::packs::materials.replace(texOld,r.tex);
+#endif
         it->second = r.tex;
         NoteTexMinAlpha(r.tex, 0);   // (the replacement's own alpha: not known here)
         if (const auto itsub = s_mptexapsub.find(texOld); itsub != s_mptexapsub.end())
@@ -5274,19 +5290,129 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                     endSegment(false);
                     continue;
                 }
-                const DRAWGPU drawgpu{sub.psaa ? sub.psaa->du / 4096.0f : 0.0f, sub.psaa ? sub.psaa->dv / 4096.0f : 0.0f, rec.alpha, irec};
+                DRAWGPU drawgpu{sub.psaa ? sub.psaa->du / 4096.0f : 0.0f, sub.psaa ? sub.psaa->dv / 4096.0f : 0.0f, rec.alpha, irec};
+                const auto& passes=SubgpuOf(sub, pglDraw->vao, fCull).apasscmd;
+#ifdef SLY_RUNTIME_BEHAVIOR
+                // Each submesh may have a different texture. Clone only the matching
+                // draw record. Retain all of the original depth and blend passes.
+                const slyforge::packs::Surface* localMaterial=nullptr;
+                GLuint localTex=0, addTex=0;
+                uint32_t localRec=irec;
+                const auto& overrides=slyforge::packs::materials.byTexture;
+                if (!material && !overrides.empty() && !rec.pamatBone && !sub.psaa && rec.alpha==1.f && geom.iSpec==-1) {
+                    for (const auto& pass:passes) {
+                        const auto& first=s_astate[pass.istate];
+                        if(!first.fTextured || first.icolor!=0 || !first.depthMask) continue;
+                        auto found=overrides.find(first.tex);
+                        if (found!=overrides.end()) {
+                            // The grey, shadowed CLUT and the additive colour CLUT
+                            // describe one surface. Require an explicit matching
+                            // pair. A loose override of either layer wins intact.
+                            if(found->second.layered) {
+                                for(const auto& other:passes) {
+                                    const auto& second=s_astate[other.istate];
+                                    if(!second.fTextured || second.icolor!=1 || second.tex==first.tex) continue;
+                                    auto mate=overrides.find(second.tex);
+                                    if(mate!=overrides.end() && mate->second.layered &&
+                                       mate->second.atlas==found->second.atlas) {
+                                        addTex=second.tex;
+                                        break;
+                                    }
+                                }
+                                if(!addTex) continue;
+                            }
+                            localMaterial=&found->second;
+                            localTex=first.tex;
+                            if(auto& names=slyforge::packs::materials.trace;!names.empty()) {
+                                auto seen=names.find(first.tex);
+                                if(seen!=names.end()) {
+                                    std::printf("resource-packs: drawn %s\n",seen->second.c_str());
+                                    names.erase(seen);
+                                }
+                                if(addTex) {
+                                    auto mate=names.find(addTex);
+                                    if(mate!=names.end()) {
+                                        std::printf("resource-packs: drawn %s\n",mate->second.c_str());
+                                        names.erase(mate);
+                                    }
+                                }
+                            }
+                            auto r=s_arecgpu[irec];
+                            const auto& f=localMaterial->factors;
+                            // Keep spec1.z clear for the native specular path.
+                            // One flag bit and a fixed-point displacement in tile units.
+                            const auto& tuning = slyforge::packs::browser.applied;
+                            const float depth = std::min(localMaterial->layered ? .12f : .05f,
+                                localMaterial->heightScale * (.01f * float(tuning.parallax)));
+                            r.bone.w = 1u | (uint32_t(depth * 65536.f + .5f) << 1u);
+                            r.spec0=glm::vec4(1.f);
+                            if(addTex) {
+                                // The paired tile has no base-colour multiplier.
+                                // Encode a point relative to the camera so the
+                                // material can evaluate its actual light vector.
+                                r.spec0=glm::vec4(0.f,0.f,0.f,-1.f);
+                                const auto center=glm::vec3(*rec.pmat * glm::vec4(pglDraw->posCenter,1.f));
+                                float best=0.f;
+                                for(const auto& light:WorldLights().alight) {
+                                    if(light.kind!=1 || light.distanceScale>=0.f || light.distanceOffset<=0.f) continue;
+                                    float radius=std::min(4000.f,-light.distanceOffset/light.distanceScale);
+                                    if(radius<1.f) continue;
+                                    float d=glm::distance(light.dirOrPos,center);
+                                    float intensity=std::max({light.rgba.x,light.rgba.y,light.rgba.z});
+                                    float rank=intensity/(1.f+d*d/(radius*radius));
+                                    if(rank<=best) continue;
+                                    best=rank;
+                                    r.spec0=glm::vec4(light.dirOrPos-cam.pos,-1.f-radius);
+                                }
+                            }
+                            // Local luma materials have no colour multiplier. Reuse
+                            // its first two fields for grain and a stable UV offset.
+                            if(!localMaterial->atlas && localMaterial->width)
+                                r.spec0={localMaterial->grain,localMaterial->phase,0.f,1.f};
+                            r.spec1={f.metallic,f.roughness,0.f,f.emission};
+                            // Negative half-texel X selects height from a native grayscale surface.
+                            const float halfX = localMaterial->atlas ? .5f : -.5f;
+                            // Only authored pack surfaces use negative Z. Store the integer PBR
+                            // percentage in steps of four, leaving [0,2] for the normal strength.
+                            // This keeps the shared GL/Vulkan record and guest material ABI intact.
+                            const float normalAndPbr = -(4.f * float(tuning.pbr+1) + f.normalScale);
+                            r.specPos={localMaterial->width ? halfX/localMaterial->width : 0.f,
+                                       localMaterial->height ? .5f/localMaterial->height : 0.f,normalAndPbr,1.f/128.f};
+                            localRec=uint32_t(s_arecgpu.size());
+                            s_arecgpu.push_back(r);
+                            break;
+                        }
+                    }
+                }
+                const auto originalId=base.idraw;
+#endif
                 if (!g_fGlobBindless && !g_fGlobArrays) s_adrawgpu.push_back(drawgpu);
-                for (const PASSCMD& pc : SubgpuOf(sub, pglDraw->vao, fCull).apasscmd)
+                for (const PASSCMD& pc : passes)
                 {
                     uint32_t istate = pc.istate;
 #ifdef SLY_RUNTIME_BEHAVIOR
-                    if (material)
+                    const auto* drawMaterial=material;
+                    if(localMaterial) {
+                        base.idraw=originalId;
+                        drawgpu.irec=irec;
+                        if(((s_astate[istate].tex==localTex && s_astate[istate].icolor<=(addTex?0:1)) ||
+                           (addTex && s_astate[istate].tex==addTex && s_astate[istate].icolor==1)) &&
+                           (g_fGlobArrays || g_fGlobBindless || s_adrawgpu.size()<CDRAW_MAX)) {
+                            drawMaterial=localMaterial;
+                            drawgpu.irec=localRec;
+                            if(!g_fGlobArrays && !g_fGlobBindless) {
+                                base.idraw=uint32_t(s_adrawgpu.size());
+                                s_adrawgpu.push_back(drawgpu);
+                            }
+                        }
+                    }
+                    if (drawMaterial)
                     {
                         DSTATE state = s_astate[istate];
                         state.fMaterial = 1;
-                        if (material->atlas)
+                        if (drawMaterial->atlas)
                         {
-                            state.tex = material->atlas;
+                            state.tex = drawMaterial->atlas;
                             state.fTextured = 1;
                             state.sampler = 3; // bilinear clamp, one level
                         }

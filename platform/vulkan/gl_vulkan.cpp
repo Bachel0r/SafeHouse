@@ -36,6 +36,7 @@
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <tuple>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -70,6 +71,14 @@ constexpr uint32_t kPushBytes = 256;
 // (Sly 1: loose-uniform blocks up to this size, larger than any device's push constants (glob's poseWeights[64]),
 // are read from a uniform buffer in set 2 as the small-push devices read theirs)
 constexpr uint32_t kUniformBlockBytes = 2048;
+// Windows also builds post effects at runtime. Their layout is not in the
+// precompiled shader table scanned at startup (see CreatePostEffect).
+#ifdef _WIN32
+constexpr uint32_t kPostFrameBytes = 128 + 17 * 16;
+#else
+constexpr uint32_t kPostFrameBytes = 0;
+#endif
+static_assert(kPostFrameBytes <= kUniformBlockBytes);
 bool g_largeBlocks = false;   // a program of the table has a block over kPushBytes: set 2 exists on every device
 
 VkDeviceSize Align(VkDeviceSize v, VkDeviceSize a) { return (v + a - 1) / a * a; }
@@ -657,7 +666,7 @@ struct Frame
     // uniform-buffer sets of set 2 (one per ring buffer), from pools reset when the frame retires
     std::vector<VkDescriptorPool> setPools;
     size_t setPoolIndex = 0;
-    std::vector<std::pair<VkBuffer, VkDescriptorSet>> uniformSets;
+    std::vector<std::tuple<VkBuffer, uint32_t, VkDescriptorSet>> uniformSets;
     // (SLY2N_VKGPUTIME) the render-pass instances timed in this frame: their sizes and attachments
     uint32_t passTimed = 0;
     std::vector<std::array<uint32_t, 3>> passInfo;
@@ -4270,12 +4279,12 @@ VkDescriptorSet FrameSet(VkDescriptorSetLayout layout)
     }
 }
 // Set 2 for a ring buffer (its range a block's worth; the draw's place in it is the dynamic offset).
-VkDescriptorSet UniformSet(VkBuffer buffer)
+VkDescriptorSet UniformSet(VkBuffer buffer, uint32_t bytes)
 {
     Frame& f = Cur();
-    for (const auto& [b2, set] : f.uniformSets) if (b2 == buffer) return set;
+    for (const auto& [b2, range, set] : f.uniformSets) if (b2 == buffer && range == bytes) return set;
     const VkDescriptorSet set = FrameSet(g_setLayoutUniforms);
-    VkDescriptorBufferInfo info{buffer, 0, g_largeBlocks ? kUniformBlockBytes : kPushBytes};
+    VkDescriptorBufferInfo info{buffer, 0, bytes};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = set;
     w.dstBinding = 0;
@@ -4283,7 +4292,7 @@ VkDescriptorSet UniformSet(VkBuffer buffer)
     w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     w.pBufferInfo = &info;
     vkUpdateDescriptorSets(g_device, 1, &w, 0, nullptr);
-    f.uniformSets.emplace_back(buffer, set);
+    f.uniformSets.emplace_back(buffer, bytes, set);
     return set;
 }
 
@@ -4311,9 +4320,10 @@ void ApplyResources(Program& p)
         // (a block larger than the device's push constants: a copy in this frame's ring, bound with a dynamic offset)
         if (fProgram || p.dirtyLo < p.dirtyHi)
         {
-            const Upload u = Ring(g_largeBlocks ? kUniformBlockBytes : kPushBytes, g_uniformAlign);
+            const uint32_t bytes = std::max(size, g_largeBlocks ? kUniformBlockBytes : kPushBytes);
+            const Upload u = Ring(bytes, g_uniformAlign);
             std::memcpy(u.cpu, p.constants.data(), size);
-            const VkDescriptorSet set = UniformSet(u.buffer);
+            const VkDescriptorSet set = UniformSet(u.buffer, bytes);
             const uint32_t offset = uint32_t(u.offset);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipelineLayout, 2, 1, &set, 1, &offset);
             ++g_stats.pushes, g_stats.pushBytes += size;
@@ -6777,7 +6787,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         uint32_t pushBytes = std::min(props.limits.maxPushConstantsSize, kPushBytes);
         if (const char* sz = std::getenv("SLY2N_VKPUSHBYTES"); sz && std::atoi(sz) >= 128) pushBytes = std::min(pushBytes, uint32_t(std::atoi(sz)));
         if (pushBytes < 128) { reject("fewer than 128 push-constant bytes"); continue; }
-        if (pushBytes < kPushBytes && props.limits.maxDescriptorSetUniformBuffersDynamic < 1) { reject("no dynamic uniform buffers"); continue; }
+        if ((pushBytes < kPushBytes || kPostFrameBytes > pushBytes) && props.limits.maxDescriptorSetUniformBuffersDynamic < 1) { reject("no dynamic uniform buffers"); continue; }
         uint32_t nq = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, nullptr);
         std::vector<VkQueueFamilyProperties> queues(nq);
@@ -7019,7 +7029,7 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
         g_largeBlocks = false;
         for (size_t i = 0; i < Shaders::programCount; ++i)
             g_largeBlocks = g_largeBlocks || Shaders::programs[i].pushSize > kPushBytes;
-        if (g_feat.pushBytes < kPushBytes || g_largeBlocks)
+        if (g_feat.pushBytes < kPushBytes || g_largeBlocks || kPostFrameBytes > g_feat.pushBytes)
         {
             const VkDescriptorSetLayoutBinding ub{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, g_stages, nullptr};
             VkDescriptorSetLayoutCreateInfo uli{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -7754,6 +7764,55 @@ void FrameTimes(double* pmsGpu, uint32_t* pframesGpu, double* pmsWait)
     *pframesGpu = g_gpuFramesTimed;
     *pmsWait = g_gpuWaitMs;
 }
+
+#ifdef _WIN32
+GLuint CreatePostEffect(const uint32_t* vertex, size_t vsBytes, const uint32_t* fragment, size_t fsBytes)
+{
+    if (!g_device || !g_setLayoutUniforms || !vertex || !fragment || !vsBytes || !fsBytes || vsBytes % 4 || fsBytes % 4) return 0;
+    static constexpr Shaders::Uniform uniforms[] = {
+        {"sceneTexture", 0, 8, 1, 8, 32, 0, 4},
+        {"depthTexture", 8, 8, 1, 8, 32, 1, 4},
+        {"frameData", 16, 16, 1, 16, 3, 0, 0},
+        {"clipToWorld", 32, 64, 1, 64, 14, 0, 0},
+        {"camera", 96, 16, 1, 16, 3, 0, 0},
+        {"surface", 112, 16, 1, 16, 3, 0, 0},
+        {"caneLampData", 128, 17 * 16, 17, 16, 3, 0, 0},
+    };
+    static const Shaders::Program layout = [] {
+        Shaders::Program info{};
+        info.key = "slyforge.post";
+        info.vert = "screen.vert";
+        info.frag = "post.frag";
+        info.defines = "";
+        info.uniforms = uniforms;
+        info.uniformCount = uint32_t(std::size(uniforms));
+        info.pushSize = kPostFrameBytes;
+        info.samplerCount = 2;
+        return info;
+    }();
+    auto p = std::make_unique<Program>();
+    p->info = &layout;
+    p->uniformBuffer = true;
+    p->serial = ++g_programSerial;
+    p->constants.resize(layout.pushSize);
+    p->samplerCount = layout.samplerCount;
+    p->samplerUnit[1] = 1;
+    Shaders::Program hashInput = layout;
+    for (unsigned k : {0u, 2u}) {
+        VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        mi.codeSize = k ? fsBytes : vsBytes;
+        mi.pCode = k ? fragment : vertex;
+        if (vkCreateShaderModule(g_device, &mi, nullptr, &p->modules[k]) != VK_SUCCESS) {
+            if (k) vkDestroyShaderModule(g_device, p->modules[0], nullptr);
+            return 0;
+        }
+        hashInput.spirvUbo[k] = mi.pCode;
+        hashInput.spirvUboSize[k] = uint32_t(mi.codeSize);
+    }
+    p->hash = ProgramHashOf(&hashInput, true);
+    return g_programs.Adopt(std::move(p));
+}
+#endif
 
 GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const char* fragmentFile, const char* prefix)
 {
