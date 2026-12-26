@@ -18,10 +18,18 @@ internal static class SafeHouseWorldMods
     {
         scripts ??= [];
         nativeWorlds ??= [];
-        if ((drafts.Count == 0 && scripts.Count == 0 && nativeWorlds.Count == 0) || drafts.Any(draft =>
+        if (metadata["regions"] is JsonArray { Count: > 0 } supported &&
+            !supported.Any(region => string.Equals(region?.ToString(), game.Region, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Choose the original game edition supported by this project.");
+        var gameplayFiles = SafeHouseGadgetTuning.PackageEntries(assetEntries)
+            .Concat(SafeHouseNativeWorldProject.AtmospherePackageEntries(game, assetEntries))
+            .Concat(SafeHouseGadgetDefinitions.PackageEntries(assetEntries, metadata))
+            .Concat(SafeHousePlayerModelMod.PackageEntries(assetEntries))
+            .Concat(SafeHouseVehicleAppearance.PackageEntries(assetEntries, metadata)).ToArray();
+        if ((drafts.Count == 0 && scripts.Count == 0 && nativeWorlds.Count == 0 && gameplayFiles.Length == 0) || drafts.Any(draft =>
                 !string.Equals(draft.Region, game.Region, StringComparison.OrdinalIgnoreCase)
                 || (draft.Move is null) == (draft.Mesh is null)))
-            throw new InvalidDataException("A world mod must contain edits for the active installation.");
+            throw new InvalidDataException("The mod must contain supported edits for the active installation.");
         var saved = nativeWorlds.ToDictionary(snapshot => snapshot.World.Record);
         foreach (var script in scripts)
         {
@@ -29,7 +37,14 @@ internal static class SafeHouseWorldMods
                 throw new InvalidDataException($"Both Map Editor and the SDK script workspace changed '{script.Origin.PartPath}'. Combine those changes in one editor before exporting.");
         }
         var sourceManifest = (JsonObject)metadata.DeepClone();
-        sourceManifest["regions"] = new JsonArray(game.Region);
+        // Only authored gadget definitions and RC assets use the same contract on both discs.
+        // Native world parts, stock overrides and rig replacements remain edition-bound.
+        var portable = drafts.Count == 0 && scripts.Count == 0 && nativeWorlds.Count == 0 && replacements.Count == 0 &&
+            gameplayFiles.All(file => file.Path.StartsWith("files/Gadgets/Definitions/", StringComparison.Ordinal)
+                || file.Path is "files/vehicles.json" or "files/assets/models/vehicles/rc-custom.glb");
+        if (!portable || metadata["regions"] is not JsonArray { Count: 2 } regions ||
+            !regions.Select(value => value?.ToString()).Order(StringComparer.Ordinal).SequenceEqual(["Europe", "USA"]))
+            sourceManifest["regions"] = new JsonArray(game.Region);
         var sourceOverlays = await Task.Run(() => SafeHouseSpliceScripts.PrepareOverlays(game, scripts, cancellationToken), cancellationToken)
             .ConfigureAwait(false);
         var session = Directory.CreateTempSubdirectory("sly-sdk-playtest-");
@@ -98,6 +113,12 @@ internal static class SafeHouseWorldMods
                         using var target = package.CreateEntry(file.FullName, CompressionLevel.Fastest).Open();
                         await data.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
                     }
+                }
+                foreach (var (path, bytes) in gameplayFiles)
+                {
+                    if (!names.Add(path)) throw new InvalidDataException($"Duplicate gameplay mod file: {path}");
+                    using var target = package.CreateEntry(path, CompressionLevel.Fastest).Open();
+                    await target.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
                 }
                 foreach (var script in sourceOverlays)
                 {

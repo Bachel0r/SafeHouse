@@ -27,6 +27,7 @@ internal static class SafeHouseWorldPreview
                 WorkingDirectory = Path.GetDirectoryName(executable)!,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
+            SafeHousePlaytest.ApplyRuntimeDependencyPath(start, installation);
             foreach (var argument in new[] {
                 "--data-dir", installation.DataDirectory, "--user-dir", profile, "--mods", Path.Combine(profile, "Mods"),
                 "--world", world.Record.ToString(CultureInfo.InvariantCulture), "--frames", "120", "--screenshot", output })

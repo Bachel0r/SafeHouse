@@ -1,0 +1,131 @@
+"""Build the workbench on hosted GitHub runners. No installed game or Studio is used."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import zipfile
+
+from bundle import archive, checked, digest, get_wasi, restore, stage
+
+
+if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+    raise SystemExit("Use the SlyForge Workbench workflow on GitHub-hosted runners.")
+
+ROOT = Path(os.environ["GITHUB_WORKSPACE"])
+SDK = ROOT / "tools/SlyForgeSDK"
+TEMP = Path(os.environ["RUNNER_TEMP"])
+WORK = TEMP / "workbench"
+WIN = sys.platform == "win32"
+RID = "win-x64" if WIN else "linux-x64"
+EXE = ".exe" if WIN else ""
+VALIDATOR = TEMP / ("sly-validate" + EXE)
+NUGET = WORK / "packages"
+STUDIO = "SlyForge-Studio-win-x64"
+PORTABLE = "SlyForge-Portable-" + RID
+os.environ["NUGET_PACKAGES"] = str(NUGET)
+os.environ["DOTNET_CLI_HOME"] = str(WORK / "dotnet-home")
+
+
+def note(line):
+    print(line, flush=True)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
+        print(line + "\n", file=file)
+
+
+def run(*args, capture=False, cwd=WORK, timeout=600):
+    result = subprocess.run(args, cwd=cwd, timeout=timeout, check=True,
+                            stdout=subprocess.PIPE if capture else None)
+    if capture:
+        return json.loads(result.stdout)
+
+
+def publish(project, name, *properties, bundled=False):
+    output = WORK / name
+    kit = [f"-p:GuestValidatorPath={VALIDATOR}", f"-p:GuestToolchainDirectory={WORK / 'wasm32'}"] if WIN else [
+        f"-p:LinuxValidatorPath={VALIDATOR}"]
+    run("dotnet", "publish", SDK / project, "-r", RID, "-c", "Release", "--self-contained",
+        str(bundled).lower(), "-o", output, "-p:DebugType=None", "-p:DebugSymbols=false",
+        "-p:ContinuousIntegrationBuild=true", "--nologo", *kit, *properties)
+    return output
+
+
+def build():
+    WORK.mkdir()
+    (WORK / "dist").mkdir()
+    (WORK / "global.json").write_text(json.dumps({"sdk": {"version": "9.0.321", "rollForward": "disable"}}))
+    run("dotnet", "--version")
+    checked(VALIDATOR.is_file(), f"Missing validator {VALIDATOR}")
+    if WIN:
+        get_wasi(WORK)
+    portable = publish("portable/SlyForge.Portable.csproj", "portable", bundled=True)
+    files = stage(portable, SDK, NUGET, VALIDATOR, RID, desktop=False)
+    archive(WORK, PORTABLE, files, note)
+    if not WIN:
+        return
+    # The public command parser is at guest/cli/Program.cs. The workbench project
+    # explicitly links it, so do not include it twice from the same directory.
+    cli = publish("guest/cli/SlyForge.Cli.csproj", "cli", f"-p:PublicSdk={SDK}",
+                  "-p:EnableDefaultCompileItems=false")
+    publish("guest/tests/regions/Regions.csproj", "regions")
+    studio = publish("native/SlySdk.Native/SlySdk.Native.csproj", "studio",
+                     "-p:IncludeSlyForgePlaytest=false", "-p:IncludeSlyForgeAuthoringSamples=false",
+                     f"-p:SafeHouseSourceDirectory={ROOT / 'Sly3-Release'}")
+    files = stage(studio, SDK, NUGET, VALIDATOR, RID, desktop=True)
+    for name in (".exe", ".dll", ".deps.json", ".runtimeconfig.json"):
+        files["SlyForge.Cli" + name] = cli / ("SlyForge.Cli" + name)
+    archive(WORK, STUDIO, files, note)
+
+
+def smoke_ui(studio, flag, report):
+    output = WORK / flag
+    output.mkdir()
+    try:
+        # No game profile, installation, test player or private data is supplied.
+        run(studio / "SlySdk.exe", "--smoke-" + flag, output, timeout=240, cwd=studio)
+        lines = (output / report).read_text(encoding="utf-8-sig").splitlines()
+        checked(lines and all(line.startswith("PASS ") for line in lines), "Incomplete WPF checks")
+    except Exception:
+        error = output / "smoke-error.txt"
+        if error.exists():
+            print(error.read_text(encoding="utf-8-sig")[:4000], file=sys.stderr)
+        raise
+    note(f"Windows UI {flag} passed {len(lines)} checks.")
+    return output
+
+
+def test():
+    checked(__debug__, "Python assertions must be enabled")
+    cli = restore(WORK, PORTABLE) / ("SlyForge.Portable" + EXE)
+    for name in ("compatibility", "environments", "portable"):
+        run(sys.executable, "-B", SDK / f"portable/test_{name}.py", cli, timeout=900)
+        note(f"Portable {name} passed on {RID}.")
+    if not WIN:
+        return
+    studio = restore(WORK, STUDIO)
+    standard = studio / "SlyForge.Cli.exe"
+    run(standard, "doctor", cwd=studio)
+    run(WORK / "regions/Regions.exe", WORK / "regional-exports", "--export")
+    run(sys.executable, "-B", SDK / "portable/test_dual_levels.py", standard, cli, timeout=900)
+    note("The Studio CLI and Portable passed the synthetic PAL and USA export and package checks.")
+    smoke_ui(studio, "model-studio", "checks.txt")
+    levels = smoke_ui(studio, "water-light", "water-light.txt")
+    for item, scope, records in (("plain", "none", []), ("islands", "custom-level", []),
+                                ("Europe", "native-world", [3, 4]), ("USA", "native-world", [4])):
+        path = levels / (item + ".sly3mod")
+        before = digest(path)
+        outcome = run(cli, "inspect", path, capture=True)
+        caps = outcome["capabilities"]
+        checked(caps["inspection"] == "metadata-only" and caps["atmosphereScope"] == scope and
+                caps["nativeAtmosphereRecords"] == records and before == digest(path), item)
+    note("Portable recognized the four Studio environment exports and preserved the original bytes.")
+    ui = smoke_ui(studio, "workbench-v1", "checks.txt")
+    package, = (ui / "release").rglob("*.sly3mod")
+    doc = run(cli, "inspect", package, "--region", "both", capture=True)
+    checked(doc["regions"] == ["Europe", "USA"] and doc["capabilities"]["inspection"] == "validated-package"
+            and not doc["runtimeTested"], "Expected one approved-format guest for both regions")
+    note("The workbench produced one PAL and USA package. The game was not started.")
+
+
+if __name__ == "__main__":
+    {"build": build, "test": test}[sys.argv[1]]()
