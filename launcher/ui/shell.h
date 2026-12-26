@@ -44,9 +44,9 @@ inline float& padScrollAmount() {
     static float amount = 0;
     return amount;
 }
-inline void padScrollHere() {
+inline void padScrollHere(ImGuiFocusedFlags focus = ImGuiFocusedFlags_ChildWindows) {
     float& amount = padScrollAmount();
-    if (amount == 0 || !ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) || ImGui::GetScrollMaxY() <= 0) return;
+    if (amount == 0 || !ImGui::IsWindowFocused(focus) || ImGui::GetScrollMaxY() <= 0) return;
     ImGui::SetScrollY(std::clamp(ImGui::GetScrollY() + amount * px(1100) * ImGui::GetIO().DeltaTime, 0.0f, ImGui::GetScrollMaxY()));
     amount = 0;
 }
