@@ -6,9 +6,9 @@
   "script": "japanese"
  },
  "strings": {
+  "Review mod permissions in SlyForge.": "SlyForge で MOD の許可設定を確認してください。",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "すべての地域でMODと許可設定、以前のバージョンを削除します。セーブデータと設定は残ります。",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "すべての地域でMODをMods/Removedに移動します。セーブデータと設定は残ります。",
-  "Mod removed. Some files are still in use.": "MODを削除しました。一部のファイルはまだ使用中です。",
   "Could not remove the mod. Close the game and check the package files.": "MODを削除できませんでした。ゲームを終了し、パッケージのファイルを確認してください。",
   "Disable %s first. It needs this mod.": "先に%sを無効にしてください。このMODが必要です。",
   "Author": "作者",
@@ -86,7 +86,6 @@
   "Importing mod package…": "MODパッケージをインポート中…",
   "Install Sly 2 first (its game page).": "先に Sly 2 をインストールしてください（ゲームのページで）。",
   "Install Sly 3 first (its game page).": "先に Sly 3 をインストールしてください（ゲームのページで）。",
-  "Disable this mod in all regions": "すべての地域でこの MOD を無効にする",
   "Select Europe or USA for Sly 3 first.": "先に Sly 3 の地域でヨーロッパか米国を選択してください。",
   "Install the latest SlyForge SDK to manage these mods.": "これらの MOD を設定するには最新の SlyForge SDK をインストールしてください。",
   "SlyForge could not complete the request.": "SlyForge で処理を完了できませんでした。",

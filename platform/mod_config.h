@@ -121,7 +121,7 @@ inline Json value(const Field& f) {
     return f.value;
 }
 inline void customFields(Config& config,const Json& schema) {
-    require(schema.is_object() && !schema.empty() && schema.size()<=32,"Expected 1–32 settings.");
+    require(schema.is_object() && !schema.empty() && schema.size()<=48,"Expected 1–48 settings.");
     for (const auto& [key,def] : schema.items()) {
         require(validKey(key) && def.is_object(),"Invalid setting key.");
         auto type=def.at("type").get<std::string>();

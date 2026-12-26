@@ -43,11 +43,13 @@ struct Package {
     std::vector<std::shared_ptr<void>> locks;
     bool extended{}, panel{}, menu{}, worldRead{}, provides{}, playerRead{}, entityRead{}, gadgetRead{};
     bool cameraRead{}, cameraWrite{};
-    bool uiDraw{}, uiInput{}, independentUi{};
+    bool uiDraw{}, uiInput{}, independentUi{}, seaLaunch{};
     uint32_t commandRights{};
     std::filesystem::path userStorage;
     std::vector<std::pair<std::string,double>> settings;
     std::vector<std::pair<std::string,std::vector<uint8_t>>> assetFiles;
+    // Approved startup media never occupies a live guest asset handle.
+    std::vector<uint8_t> loadingMovie;
     std::vector<WorldAtmosphere> atmospheres;
 };
 inline std::filesystem::path testRoot;

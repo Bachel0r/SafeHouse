@@ -6,9 +6,9 @@
   "script": "latin"
  },
  "strings": {
+  "Review mod permissions in SlyForge.": "Review mod permissions in SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "The mod moves to Mods/Removed for all regions. Saves and settings are kept.",
-  "Mod removed. Some files are still in use.": "Mod removed. Some files are still in use.",
   "Could not remove the mod. Close the game and check the package files.": "Could not remove the mod. Close the game and check the package files.",
   "Disable %s first. It needs this mod.": "Disable %s first. It needs this mod.",
   "Author": "Author",
@@ -146,7 +146,6 @@
   "Importing mod package…": "Importing mod package…",
   "Install Sly 2 first (its game page).": "Install Sly 2 first (its game page).",
   "Install Sly 3 first (its game page).": "Install Sly 3 first (its game page).",
-  "Disable this mod in all regions": "Disable this mod in all regions",
   "Select Europe or USA for Sly 3 first.": "Select Europe or USA for Sly 3 first.",
   "Install the latest SlyForge SDK to manage these mods.": "Install the latest SlyForge SDK to manage these mods.",
   "SlyForge could not complete the request.": "SlyForge could not complete the request.",

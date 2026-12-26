@@ -3,8 +3,10 @@
 
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
+#include "level_design.h"
 #include "modloader.h"
 #include "runtime/env_path.h"
+#include "runtime/voyage.h"
 #endif
 #include "activate.h"
 #include "glob.h"
@@ -519,6 +521,10 @@ int main(int argc, char** argv)
         std::puts("slyforge-guest-ui/1");
         return 0;
     }
+    if (argc == 2 && !std::strcmp(argv[1], "--guest-dual-level-support")) {
+        std::puts("slyforge-guest-dual-level/1");
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--guest-level-support")) {
         std::puts("slyforge-guest-level/1");
         return 0;
@@ -589,6 +595,32 @@ int main(int argc, char** argv)
         std::puts("slyforge-mod-free-roam/1");
         return 0;
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (argc == 2 && !std::strcmp(argv[1], "--mod-level-package-support")) {
+        std::puts("slyforge-level-package/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--mod-level-atmosphere-support")) {
+        std::puts("slyforge-level-atmosphere/1");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--guest-level-atmosphere-support")) {
+        std::puts("slyforge-guest-level-atmosphere/1");
+        return 0;
+    }
+#ifdef _WIN32
+    if (argc == 2 && !std::strcmp(argv[1], "--mod-editor-preview-support")) {
+        std::puts("slyforge-editor-preview/1");
+        return 0;
+    }
+#endif
+#endif
+#if defined(SLY_RUNTIME_BEHAVIOR) && defined(_WIN32)
+    if (argc == 2 && !std::strcmp(argv[1], "--mod-level-design-support")) {
+        std::puts("slyforge-level-design/1");
+        return 0;
+    }
+#endif
     if (argc == 2 && !std::strcmp(argv[1], "--mod-test-world-support")) {
         std::puts("slyforge-mod-test-world/1");
         return 0;
@@ -691,6 +723,7 @@ int main(int argc, char** argv)
     GAMEOPTS go;
     bool fGame = false;
     bool seaTest = false;
+    bool seaPractice = false;
     int seaActor = 0;
     int seaAiActor = 0;
     int seaAi = -1;
@@ -703,6 +736,10 @@ int main(int argc, char** argv)
     std::string modsDir, texturePack, languagesDir;
     bool fModsGiven = false, fLanguagesGiven = false;
     std::vector<std::string> adirModPackage;   // --mod-package DIR (repeatable): loaded last (platform/mod_package.h)
+#ifdef SLY_RUNTIME_BEHAVIOR
+    std::filesystem::path levelPackage, levelPreview;
+    bool looseLevel = false;
+#endif
     EDITOROPTS eo;   // --editor W (editor.h: the map editor's 3D view, desktop builds; shared with Sly 2)
     const auto editorArgText = [&](int option)
     {
@@ -740,6 +777,11 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--mods") && i + 1 < argc) { modsDir = argv[++i]; fModsGiven = true; }
         else if (!std::strcmp(argv[i], "--mod-package") && i + 1 < argc) adirModPackage.emplace_back(argv[++i]);
 #ifdef SLY_RUNTIME_BEHAVIOR
+        else if (!std::strcmp(argv[i], "--mod-level-package")) {
+            if (i + 1 >= argc || !*argv[i+1] || !levelPackage.empty()) return 2;
+            levelPackage = cane::path(editorArgText(i));
+            ++i;
+        }
         else if (const auto result = slyforge::ModLoader::parseArgument(i, argc, argv);
                  result != slyforge::ModLoader::Argument::Unknown) {
             if (result == slyforge::ModLoader::Argument::Invalid) return 2;
@@ -827,6 +869,16 @@ int main(int argc, char** argv)
         else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) { go.cframe = std::atoi(argv[++i]); fGame = true; }
         else if (!std::strcmp(argv[i], "--mod-free-roam")) { go.fModFreeRoam = true; fGame = true; }
         else if (!std::strcmp(argv[i], "--mod-test-world")) { go.fModTestWorld = true; fGame = true; }
+        else if (!std::strcmp(argv[i], "--sea-free")) seaPractice = true;
+        else if (!std::strcmp(argv[i], "--sea-language") && i+1<argc) {
+            std::string lang=argv[++i];
+            if (lang.size()<2 || lang.size()>15 ||
+                lang.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_")!=std::string::npos) return 2;
+            lang.resize(lang.find_first_of("-_")==std::string::npos ? lang.size() : lang.find_first_of("-_"));
+            if (lang.size()!=2) return 2;
+            for(char& c:lang) if(c>='A' && c<='Z') c=char(c+('a'-'A'));
+            g_seaLocale=(lang=="no" || lang=="nn") ? "nb" : lang;
+        }
         else if (!std::strcmp(argv[i], "--mod-sea-test")) { seaTest = true; fGame = true; }
         else if (!std::strcmp(argv[i], "--sea-actor") || !std::strcmp(argv[i], "--sea-ai-actor"))
         {
@@ -994,6 +1046,10 @@ int main(int argc, char** argv)
         else rest.emplace_back(argv[i]);
     }
 #ifdef SLY_RUNTIME_BEHAVIOR
+    if (!levelPackage.empty() && (command || !go.fModTestWorld)) {
+        std::fprintf(stderr, "--mod-level-package requires --mod-test-world\n");
+        return 2;
+    }
     if (slyforge::privateObjectRequested() && (seaTest || command || !go.fModTestWorld || go.fVehicleSpawnPlaytest
         || go.fVehicleAppearancePlaytest || go.fModFreeRoam || go.task >= 0 || !go.slyStart.empty() || !go.gangStart.empty()))
     {
@@ -1006,7 +1062,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "--sea-ai-actor requires --mod-sea-test --sea-ai on\n");
         return 2;
     }
-    if ((!seaTest && (seaActor || seaAi >= 0)) || (seaTest && command))
+    if ((!seaTest && (seaActor || seaAi >= 0 || !g_seaLocale.empty())) || (seaTest && command))
     {
         std::fprintf(stderr, "--sea-actor and --sea-ai require --mod-sea-test without another command\n");
         return 2;
@@ -1026,6 +1082,7 @@ int main(int argc, char** argv)
     if (command && !std::strcmp(command, "rumble-selftest")) return RumbleSelfTestCommand();
     if (!command)
     {
+        if (seaPractice && !seaTest) { std::fprintf(stderr,"--sea-free requires --mod-sea-test\n"); return 2; }
         if (seaTest)
         {
             if (fWorldGiven || go.fModFreeRoam || go.fModTestWorld || go.fVehicleAppearancePlaytest
@@ -1035,6 +1092,9 @@ int main(int argc, char** argv)
                 std::fprintf(stderr, "--mod-sea-test requires a separate --user-dir without a world, task, save or other playtest\n");
                 return 2;
             }
+#ifdef SLY_RUNTIME_BEHAVIOR
+            slyforge::voyage::practice = seaPractice;
+#endif
             sly3::ConfigureModSeaTest(seaActor, seaAi == 1, seaAiActor);
             go.fModTestWorld = true;
         }
@@ -1096,6 +1156,38 @@ int main(int argc, char** argv)
             }
             // PAL and USA use records 4 (Venice canal) and 32 (open sea).
             go.world = seaTest ? "32" : "4";
+#ifdef SLY_RUNTIME_BEHAVIOR
+#ifdef _WIN32
+            if (const auto* path = _wgetenv(L"SLY3_LEVEL_DESIGN"); path && *path) levelPreview = path;
+#endif
+            for (const auto& dir : adirModPackage) {
+                if (!level_design::packageCandidate(cane::path(dir))) continue;
+                if (adirModPackage.size() != 1 || !levelPackage.empty()) {
+                    std::fprintf(stderr, "level design: select exactly one package\n");
+                    return 2;
+                }
+                levelPackage = cane::path(dir);
+                looseLevel = true;
+            }
+            if (looseLevel) adirModPackage.clear();
+            if (!levelPackage.empty()) {
+                if (!levelPreview.empty() || !adirModPackage.empty() || slyforge::ModLoader::privateLibrary() ||
+                    std::getenv("SLY3_MOD_PACKAGE") || std::getenv("SLY3_RUNTIME_TEST_MODULE") ||
+                    std::getenv("SLY3_RUNTIME_TEST_BEHAVIOR")) {
+                    std::fprintf(stderr, "level design: the level package must be the only test input\n");
+                    return 2;
+                }
+                fNoModPackages = true;
+            }
+            if (!levelPackage.empty() || !levelPreview.empty()) {
+                if (seaTest || cane::userOverride.empty() || go.fVehicleSpawnPlaytest || slyforge::privateObjectRequested() ||
+                    go.task >= 0 || !go.slyStart.empty() || !go.gangStart.empty()) {
+                    std::fprintf(stderr, "level design: use a separate --user-dir and --mod-test-world alone\n");
+                    return 2;
+                }
+                go.world = "3"; // The three supported guard templates live in v_ext in both editions.
+            }
+#endif
             fWorldGiven = true;
             g_fDevCard = false;
         }
@@ -1126,8 +1218,8 @@ int main(int argc, char** argv)
     // the mod packages: <mods>/Packages/* (platform/mod_package.h, as Sly 2's) and --mod-package DIR / SLY3_MOD_PACKAGE
     if (const char* sz = std::getenv("SLY3_MOD_PACKAGE"); sz && *sz) adirModPackage.emplace_back(sz);
 #ifdef SLY_RUNTIME_BEHAVIOR
-    if (!slyforge::ModLoader::configure(go.fModTestWorld, fNoModPackages, adirModPackage)) return 2;
-    if (slyforge::ModLoader::privateLibrary()) g_disc.SetModsDirectory("");
+    if (!slyforge::ModLoader::configure(go.fModTestWorld, fNoModPackages, adirModPackage, seaTest)) return 2;
+    if (slyforge::ModLoader::privateLibrary() || !levelPackage.empty()) g_disc.SetModsDirectory("");
     if (!fNoModPackages && !modsDir.empty() && !slyforge::ModLoader::privateLibrary() && texturePack.empty()) {
         const auto pack=slyforge::packs::selectedResources(cane::path(modsDir));
         if (!pack.empty()) {
@@ -1175,6 +1267,16 @@ int main(int argc, char** argv)
     if (command && (!std::strcmp(command, "convert-worlds") || !std::strcmp(command, "convert") || !std::strcmp(command, "convert-list")))
         g_disc.DisableWorldParts();
     if (!g_disc.FOpen(DiscPath(disc), error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (!levelPackage.empty()) {
+        const auto region = g_disc.Region();
+        if (region != DISCREGION::Europe && region != DISCREGION::Usa) {
+            std::fprintf(stderr, "level design: unsupported disc region\n");
+            return 2;
+        }
+        if (!level_design::load(levelPackage, region == DISCREGION::Europe ? "Europe" : "USA", looseLevel)) return 2;
+    } else if (!levelPreview.empty() && !level_design::load(levelPreview, nullptr)) return 2;
+#endif
     if (command && !std::strcmp(command, "list-gadgets")) return sly3::ListGadgets();
     InitLanguageStore();   // (langstore.h: the other regions' languages, imports, mods)
     InitLanguage();   // (region.h: the disc's languages, the PC's language)
@@ -1403,6 +1505,19 @@ int main(int argc, char** argv)
             // Mode.ini, which the launcher copies there at each start; not headless, where SLY2N_PCOPT=debugkeys=1)
             void ApplyPcDebugMode();   // pcinput.h
             ApplyPcDebugMode();
+        }
+        if (seaTest && !g_seaLocale.empty()) {
+            const auto code=g_seaLocale=="nb" ? "no" : g_seaLocale;
+            const char* const iso[]={"en","fr","it","de","es","nl","pt","da","fi","no","sv","ja","ko","zh"};
+            int lang=FLanguageAvailable(LANG_English)?LANG_English:LanguageOfDiscIndex(0);
+            for (int i=0;i<CLanguages();++i) {
+                const int id=LanguageOfIndex(i);
+                const auto* key=id>=0 && id<LANG_Max ? iso[id] : SzLangStoreCode(id);
+                if (key && (code==key || g_seaLocale==key)) { lang=id; break; }
+            }
+            SetLanguage(lang);
+            g_nLangChosen=lang;
+            std::printf("sea language: package=%s game=%s\n",g_seaLocale.c_str(),SzLanguage(lang));
         }
         StartTextureMods();   // (texmod.h: the replacement textures' folders listed beside the start)
         applyDisplayOverrides();

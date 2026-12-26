@@ -24,6 +24,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include "mod_vehicle_menu.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_inventory.h"
+#include "game/ship3.h"
 #endif
 #include "shop.h"
 #include "debugmenu.h"
@@ -40,6 +41,7 @@ bool g_fMovieTouchContext = false;   // (fmv.cpp: a movie plays; its layout stay
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -509,6 +511,24 @@ bool FKeyHeld(GLFWwindow* window, int key)
     return key >= GLFW_KEY_SPACE && key <= GLFW_KEY_LAST && (glfwGetKey(window, key) == GLFW_PRESS || FTestKeyHeld(key));
 }
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+static bool FSeaChartShortcut(GLFWwindow* window)
+{
+    // GLFW reports physical US positions. The labelled M on French and
+    // Belgian AZERTY occupies the US semicolon key. Preserve the existing
+    // shortcut and give explicit movement/action bindings priority.
+    for (const int key : {GLFW_KEY_M, GLFW_KEY_SEMICOLON}) {
+        if (!FKeyHeld(window, key)) continue;
+        if (key != GLFW_KEY_M && std::string_view(PchzKeyName(key)) != "M") continue;
+        const auto& keys = g_pcinput.keyboard;
+        const auto& camera = g_pcinput.cameraKeys;
+        if (std::find(keys.begin(), keys.end(), key) == keys.end() &&
+            std::find(camera.begin(), camera.end(), key) == camera.end()) return true;
+    }
+    return false;
+}
+#endif
+
 bool FBindingHeld(GLFWwindow* window, int binding)
 {
     return st::mouseBinding(binding) ? FMouseBindingHeld(binding) : FKeyHeld(window, binding);
@@ -797,6 +817,19 @@ void ReadPcInput(GLFWwindow* window, uint16_t* pgrf, float* pxl, float* pyl, flo
         if (fCamD) grf |= BTN_Down;
         fCamL = fCamR = fCamU = fCamD = false;
     }
+#ifdef SLY_RUNTIME_BEHAVIOR
+    else if (!sly3::FModVehicleMenuOpen() && FSeaTrialControls3())
+    {
+        // Keep the ship actions on the d-pad. Mouse and the actual right stick still orbit.
+        if (fCamL) grf |= BTN_Left;
+        if (fCamR) grf |= BTN_Right;
+        if (fCamU) grf |= BTN_Up;
+        if (fCamD || FSeaChartShortcut(window)) grf |= BTN_Down;
+        if (FKeyHeld(window, GLFW_KEY_1)) grf |= BTN_L1;
+        if (FKeyHeld(window, GLFW_KEY_4)) grf |= BTN_R1;
+        fCamL = fCamR = fCamU = fCamD = false;
+    }
+#endif
     else if (sly3::FModVehicleMenuOpen())
     {
         // The vehicle overlay keeps gameplay input for its opening chord. Only its

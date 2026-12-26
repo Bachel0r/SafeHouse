@@ -410,6 +410,16 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ui::EditorPage editorPage(backend);
     // A separate instance keeps pending file selections and imports bound to the right game.
     ui::EditorPage sly3Mods(backend, ui::EditorPage::Mode::Sly3Mods);
+    sly3Mods.playLevel = [&](ui::modsdk::LevelLaunch selected) {
+        page.playSly3Mod([&backend, selected = std::move(selected)](const auto& cancel, const auto& log) {
+            ui::modsdk::playLevel(backend, selected, cancel, log);
+        });
+    };
+    sly3Mods.playSea = [&](ui::modsdk::SeaLaunch selected) {
+        page.playSly3Mod([&backend, selected = std::move(selected)](const auto& cancel, const auto& log) {
+            ui::modsdk::playSea(backend, selected, cancel, log);
+        });
+    };
     page.openSly3Mods = [&] {
         sly3Mods.open();
         shell.open(ui::View::Mods);

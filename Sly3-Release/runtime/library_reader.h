@@ -92,7 +92,7 @@ inline std::vector<Package> resolve(std::vector<Package> candidates) {
         for (const auto& dep : pkg.dependencies) {
             auto it = byId.find(dep.id);
             const auto* provider = it == byId.end() ? nullptr : &candidates[it->second];
-            if (!provider || !matches(provider->version, dep.version) || (dep.calls && !provider->provides)) {
+            if (!provider || provider->seaLaunch || !matches(provider->version, dep.version) || (dep.calls && !provider->provides)) {
                 std::fprintf(stderr,"sly-runtime: skipped %s: requires %s %s (available: %s)\n",
                     pkg.id.c_str(), dep.id.c_str(), dep.version.c_str(),
                     provider ? provider->version.c_str() : "none");
@@ -182,16 +182,23 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
                           &pkg.extended,&pkg.panel,&pkg.menu,&pkg.independentUi),"invalid v3 package or module");
     contents.manifestBytes = manifest.size();
     auto& doc=contents.manifest=GuestJson(manifest);
+    if (doc.contains("launch")) {
+        check(doc.at("launch")=="sea" && pkg.kind=="hud" && doc.at("runtime").at("abi")=="0.1",
+              "invalid guest launch mode");
+        pkg.seaLaunch=true;
+        doc.erase("launch");
+    }
     // Local IDs are never guest-supplied paths. Keep these out of the game
     // overlay so two mods can declare the same private filename.
     std::set<std::string> privateAssets;
     if (doc.contains("assets")) {
         const auto& assets=doc.at("assets");
-        check(assets.is_object() && !assets.empty() && assets.size()<=assetLimits::privateCount,
+        const bool movie = pkg.seaLaunch && assets.contains("loading") && assets.at("loading")=="m2v";
+        check(assets.is_object() && !assets.empty() && assets.size()<=assetLimits::privateCount + size_t(movie),
               "invalid asset declarations");
         for (const auto& [key,ext] : assets.items()) {
             check(assetLimits::privateId(key) &&
-                (ext=="glb" || ext=="png" || ext=="wav"), "invalid asset id or type");
+                (ext=="glb" || ext=="png" || ext=="wav" || (movie && key=="loading")), "invalid asset id or type");
             privateAssets.insert("files/assets/mod/"+key+"."+ext.get<std::string>());
         }
         doc.erase("assets");
@@ -314,7 +321,7 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
             if (privateReload) {
                 // Manifest locks each private name and type. Everything else,
                 // including a vehicle body and attachment, keeps its exact hash.
-                if (local) hashEntry(privateContract, name, {});
+                if (local && name!="files/assets/mod/loading.m2v") hashEntry(privateContract, name, {});
                 else hashEntry(privateContract, name, bytes);
             }
             if (isProfile) {
@@ -324,6 +331,12 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
             }
             if (local) {
                 privateRemaining -= bytes.size();
+                if (name=="files/assets/mod/loading.m2v") {
+                    check(pkg.seaLaunch && bytes.size()>=12 && bytes[0]==0 && bytes[1]==0 &&
+                          bytes[2]==1 && bytes[3]==0xb3, "invalid sea launch movie");
+                    pkg.loadingMovie=std::move(bytes);
+                    continue;
+                }
                 pkg.assetFiles.emplace_back(name.substr(sizeof("files/assets/mod/")-1),std::move(bytes));
                 continue;
             }
@@ -403,7 +416,7 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
 using Approvals = std::map<std::string,bool>; // approved ID -> dependencies and slot available
 
 inline std::vector<Package> scanLibrary(const fs::path& root, const char* region,
-                                        const LevelSource& source, Approvals* review) {
+                                        const LevelSource& source, Approvals* review, std::string_view seaProject = {}) {
     std::vector<Package> result;
     try {
         auto grants=root/".slyforge"/"grants";
@@ -429,8 +442,11 @@ inline std::vector<Package> scanLibrary(const fs::path& root, const char* region
                 size_t bytes = 0;
                 auto pkg = load(root, id, region, &bytes);
                 if (pkg.id.empty()) continue;
+                // A launch-only guest must never occupy the campaign HUD slot,
+                // contribute level patches or satisfy a campaign dependency.
+                if (!review && pkg.seaLaunch && pkg.id != seaProject) continue;
                 if (review) review->emplace(id, false);
-                size_t retained = pkg.module.size();
+                size_t retained = pkg.module.size() + pkg.loadingMovie.size();
                 retained += pkg.atmospheres.size() * atmosphereLimit;
                 for (const auto& part : pkg.levelParts) retained += part.bytes.size();
                 for (const auto& asset : pkg.assetFiles) retained += asset.second.size();
@@ -439,7 +455,7 @@ inline std::vector<Package> scanLibrary(const fs::path& root, const char* region
                 if (!review && !pkg.levelParts.empty()) checkLevelSource(pkg,region,source);
                 // Explicit per-character abilities have their own native definition
                 // and scope. Preserve the shared slot for old unscoped packages.
-                preflight::Reader::require(pkg.kind == "vehicle" || pkg.independentUi ||
+                preflight::Reader::require(pkg.kind == "vehicle" || pkg.independentUi || (review && pkg.seaLaunch) ||
                                            (pkg.kind == "ability" && (pkg.commandRights & commands::EquipmentWrite)) ||
                                            kinds.insert(pkg.kind).second,"guest kind already active");
                 result.push_back(std::move(pkg));
@@ -460,8 +476,9 @@ inline std::vector<Package> scanLibrary(const fs::path& root, const char* region
     return {};
 }
 
-inline std::vector<Package> discover(const fs::path& root,const char* region,const LevelSource& source = {}) {
-    return scanLibrary(root,region,source,nullptr);
+inline std::vector<Package> discover(const fs::path& root,const char* region,const LevelSource& source = {},
+                                     std::string_view seaProject = {}) {
+    return scanLibrary(root,region,source,nullptr,seaProject);
 }
 
 inline Approvals reviewApprovals(const fs::path& root, const char* region) {

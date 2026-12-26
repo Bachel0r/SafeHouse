@@ -6,9 +6,9 @@
   "script": "latin"
  },
  "strings": {
+  "Review mod permissions in SlyForge.": "Prüfe die Mod-Berechtigungen in SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Die Mod, ihre Berechtigungen und frühere Versionen werden für alle Regionen entfernt. Spielstände und Einstellungen bleiben erhalten.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "Die Mod wird für alle Regionen nach Mods/Removed verschoben. Spielstände und Einstellungen bleiben erhalten.",
-  "Mod removed. Some files are still in use.": "Mod entfernt. Einige Dateien werden noch verwendet.",
   "Could not remove the mod. Close the game and check the package files.": "Die Mod konnte nicht entfernt werden. Schließe das Spiel und prüfe die Paketdateien.",
   "Disable %s first. It needs this mod.": "Deaktiviere zuerst %s. Diese Mod benötigt die zu entfernende Mod.",
   "Author": "Autor",
@@ -86,7 +86,6 @@
   "Importing mod package…": "Modpaket wird importiert…",
   "Install Sly 2 first (its game page).": "Installiere zuerst Sly 2 (auf seiner Spielseite).",
   "Install Sly 3 first (its game page).": "Installiere zuerst Sly 3 (auf seiner Spielseite).",
-  "Disable this mod in all regions": "Diese Mod für alle Regionen deaktivieren",
   "Select Europe or USA for Sly 3 first.": "Wähle für Sly 3 zuerst Europa oder USA aus.",
   "Install the latest SlyForge SDK to manage these mods.": "Installiere das neueste SlyForge SDK, um diese Mods zu verwalten.",
   "SlyForge could not complete the request.": "SlyForge konnte die Aktion nicht abschließen.",

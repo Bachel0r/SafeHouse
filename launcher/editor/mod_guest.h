@@ -32,6 +32,7 @@ struct Review {
 struct State {
     bool approved = false;   // its files and permissions are the approved ones
     bool runs = false;       // and nothing it needs is missing in this region
+    bool sea = false;        // standalone launch, only when approved and ready
     std::string digest;      // also available when disabled or on another disc
     std::vector<std::string> dependencies; // granted on any disc, for removal
 };

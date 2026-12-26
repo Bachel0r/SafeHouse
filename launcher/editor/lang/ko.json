@@ -6,9 +6,9 @@
   "script": "korean"
  },
  "strings": {
+  "Review mod permissions in SlyForge.": "SlyForge에서 모드에 허용할 기능을 확인하세요.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "모든 지역에서 모드와 허용 설정, 이전 버전을 삭제합니다. 저장 데이터와 설정은 유지됩니다.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "모든 지역에서 모드를 Mods/Removed로 이동합니다. 저장 데이터와 설정은 유지됩니다.",
-  "Mod removed. Some files are still in use.": "모드를 삭제했습니다. 일부 파일은 아직 사용 중입니다.",
   "Could not remove the mod. Close the game and check the package files.": "모드를 삭제할 수 없습니다. 게임을 종료하고 패키지 파일을 확인하세요.",
   "Disable %s first. It needs this mod.": "먼저 %s 모드를 비활성화하세요. 이 모드가 필요합니다.",
   "Author": "작성자",
@@ -133,7 +133,6 @@
   "Importing mod package…": "모드 패키지 가져오는 중…",
   "Install Sly 2 first (its game page).": "먼저 Sly 2를 설치하세요(게임 페이지에서).",
   "Install Sly 3 first (its game page).": "먼저 Sly 3를 설치하세요(게임 페이지에서).",
-  "Disable this mod in all regions": "모든 지역에서 이 모드 비활성화",
   "Select Europe or USA for Sly 3 first.": "먼저 Sly 3의 지역을 유럽 또는 미국으로 선택하세요.",
   "Install the latest SlyForge SDK to manage these mods.": "이 모드를 관리하려면 최신 SlyForge SDK를 설치하세요.",
   "SlyForge could not complete the request.": "SlyForge에서 작업을 완료할 수 없습니다.",

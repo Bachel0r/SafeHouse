@@ -13,6 +13,9 @@
 #include "sound.h"
 
 #include "../platform/sly3_settings.h"
+#ifdef _WIN32
+#include "mod_shader_options.h"
+#endif
 #include "../platform/display_pacing.h"
 #include "../platform/monitor_select_glfw.h"
 #include "audio.h"
@@ -178,6 +181,11 @@ bool FLoadDisplaySettings(const std::filesystem::path& userDir, std::string* pme
     st::Sly3Settings s;
     std::vector<std::string> invalid;
     const st::Sly2Load result = st::loadSly3(userDir, s, &invalid);
+#ifdef _WIN32
+    slyforge::shaderOptions = slyforge::shader_ini::read(s.unknown);
+    if (result == st::Sly2Load::Missing || result == st::Sly2Load::Migrated)
+        slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
+#endif
     FromSettings(s.system);
     FromGameOptions(s.game);
     FromVrOptions(s.vr);
@@ -229,6 +237,9 @@ bool FSaveDisplaySettings(const std::filesystem::path& userDir)
     ToUpscaleOptions(s.upscale);
     s.outlineThickness = g_display.outlineThickness;
     s.hudPlacement = g_display.hudPlacement;
+#ifdef _WIN32
+    slyforge::shader_ini::write(s.unknown, slyforge::shaderOptions);
+#endif
     return st::saveSly3(userDir, s);
 }
 
@@ -343,7 +354,11 @@ void ApplyDisplaySettings(GLFWwindow* window)
     // (the window mode on the chosen monitor, platform/monitor_select_glfw.h: Fullscreen / Borderless fill it, Windowed
     // moves onto it when the choice changes; a chosen monitor that is unplugged: the primary one, UpdateDisplayMonitors)
     cane::monitor::watchConnections();
-    cane::monitor::applyWindowMode(window, s_placement, int(mode), g_display.monitor);
+#ifdef _WIN32
+    // Studio owns the bounds of its child window, including on DPI changes.
+    if (window != g_slyStudioViewport)
+#endif
+        cane::monitor::applyWindowMode(window, s_placement, int(mode), g_display.monitor);
     // The swap interval (Sly1-Release ApplySwapInterval): with VSync, 1 when the cap reaches the refresh rate (the swap
     // then paces), 2 for a cap of half of it; another cap is paced by the timer between the vblanks.
     int interval = 0, refreshRate = 0;

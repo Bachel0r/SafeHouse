@@ -96,13 +96,13 @@ if(SLY_RUNTIME)
   if(SLY_RUNTIME_BEHAVIOR)
     set(sly3_command_sources runtime/lighting_api.cpp runtime/scene_api.cpp runtime/material_api.cpp
         runtime/animation_api.cpp runtime/environment_api.cpp runtime/gameplay_api.cpp runtime/story_api.cpp
-        runtime/level_api.cpp)
+        runtime/level_api.cpp runtime/world_map.cpp runtime/world_tile.cpp runtime/voyage.cpp)
     target_sources(Sly3-Release PRIVATE ${sly3_command_sources})
-    set(sly3_behavior_sources ${sly3_command_sources} render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp mod_vehicle_appearance.cpp
+    set(sly3_behavior_sources ${sly3_command_sources} po.cpp cheat.cpp frontend.cpp game/task3.cpp hudwidget.cpp render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp game/ship3.cpp mod_vehicle_appearance.cpp
         mod_vehicle_driver.cpp mod_vehicle_feedback.cpp mod_vehicle_headlights.cpp mod_vehicle_menu.cpp
-        mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world_floor.cpp mod_test_water.cpp
+        mod_vehicle_scale.cpp vehicle_host.cpp mod_test_object.cpp mod_test_world.cpp mod_test_world_floor.cpp mod_test_water.cpp
         mod_test_objects.cpp mod_test_inventory.cpp pcinput.cpp hudwidget.cpp)
-    set_property(SOURCE main.cpp disc.cpp game.cpp debugmenu.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
+    set_property(SOURCE main.cpp disc.cpp game.cpp mark.cpp debugmenu.cpp modlua.cpp modgadget.cpp shop.cpp modloader.cpp runtime/game_host.cpp ${sly3_behavior_sources}
                  APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_BEHAVIOR=1)
   endif()
 endif()
@@ -202,7 +202,8 @@ if(SLY3_VULKAN)
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders.cpp"
       COMMAND ${Python3_EXECUTABLE} ${CANE_ROOT}/cmake/vulkan_shaders.py --source ${CANE_ROOT} --output ${CMAKE_CURRENT_BINARY_DIR}/generated
               --glslang ${SLY3N_GLSLANG} --game Sly3-Release
-      DEPENDS ${sly2n_shaders} ${sly3n_vk_native_shaders} ${CANE_ROOT}/cmake/vulkan_shaders.py ${CANE_ROOT}/cmake/switch_shaders.py VERBATIM)
+      DEPENDS ${sly2n_shaders} ${sly3n_vk_native_shaders} mod_atmosphere.h mod_surface_water.h
+              ${CANE_ROOT}/cmake/vulkan_shaders.py ${CANE_ROOT}/cmake/switch_shaders.py VERBATIM)
     target_sources(Sly3-Release PRIVATE "${CANE_ROOT}/platform/vulkan/gl_vulkan.cpp" "${CANE_ROOT}/platform/vulkan/vk_loader.cpp"
                    "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders.cpp")
     target_include_directories(Sly3-Release PRIVATE "${CANE_ROOT}/platform/vulkan")

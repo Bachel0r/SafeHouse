@@ -80,6 +80,10 @@ bool granted(const fs::path& root, const library::Contents& contents) {
            slyforge::GuestJson(slyforge::ReadGuestFile(file, 4096)) == library::grantFor(contents);
 }
 
+bool supportsLaunch(const library::Package& package, const std::string& region) {
+    return !package.seaLaunch || region == "Europe" || region == "USA";
+}
+
 void fill(Review& review, const fs::path& folder, const std::string& region) {
     const auto contents = checked([&] { return library::readContents(folder, review.id, nullptr); });
     const auto& pkg = contents.package;
@@ -91,7 +95,7 @@ void fill(Review& review, const fs::path& folder, const std::string& region) {
     review.digest = pkg.digest;
     review.permissions = manifest.at("permissions").get<std::vector<std::string>>();
     review.regions = contents.regions;
-    review.runsHere = contents.runsOn(region);
+    review.runsHere = contents.runsOn(region) && supportsLaunch(pkg, region);
     for (const auto& part : pkg.levelParts) {
         const auto world = part.index.substr(0, part.index.rfind('/'));
         auto name = world.substr(world.rfind('/') + 1);
@@ -299,8 +303,9 @@ std::map<std::string, State> list(const fs::path& mods, const std::string& regio
             if (!granted(root, contents)) continue;
             for (const auto& dep : pkg.dependencies) state.dependencies.push_back(dep.id);
             const auto found = approvals.find(id);
-            state.approved = found != approvals.end();
+            state.approved = found != approvals.end() && supportsLaunch(pkg, region);
             state.runs = state.approved && found->second;
+            state.sea = state.runs && pkg.seaLaunch;
         } catch (const char*) {  // Unknown, damaged or changed packages never count as approved.
         } catch (const std::exception&) {
         }

@@ -61,6 +61,7 @@ int NRandInRange(int nLow, int nHigh);  // (util.h: 0x11D3F8)
 #include "sw.h"
 #include "update.h"
 #include "savedata.h"
+#include "runtime/crew.h"
 #include "worldaccess.h"
 
 #include <cstdio>
@@ -418,6 +419,7 @@ static int IepisodeForTransition3(int iwrec, int flags)
 {
     const int iep = iwrec >= 0 && iwrec < static_cast<int>(s_awrec.size()) ? s_awrec[iwrec].slot : -1;
     if (iep != sly3::EP_Isle || iwrec != sly3::WORLD_PROLOGUE) return iep;
+    if (slyforge::crew::arriveAtIsle) return iep;
 
     // PAL 0x25E620: world 35 is the Prelude while it is incomplete with no checkpoint,
     // or when the checkpoint is one of its authored starts (1798 through 1803).

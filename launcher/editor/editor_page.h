@@ -14,6 +14,7 @@
 #include "mod_config_editor.h"
 #include "pack_picker.h"
 #include "mod_covers.h"
+#include "mod_play.h"
 #include "mod_removal.h"
 #include "mod_sdk.h"
 #include "mod_review.h"
@@ -64,6 +65,9 @@ public:
 #endif
     }
     void releaseGraphics() { m_modCovers.clear(); }
+
+    std::function<void(modsdk::SeaLaunch)> playSea;
+    std::function<void(modsdk::LevelLaunch)> playLevel;
 
     void draw(bool taskBusy = false) {
         namespace ce = cane::editor;
@@ -371,6 +375,8 @@ private:
         bool configurable = false;
         bool removable = false;
         bool regional = false;
+        bool sea = false;
+        bool level = false;
         std::optional<bool> sdkEnabled;
         std::string digest, dependent;
     };
@@ -415,12 +421,22 @@ private:
             if (!package.warning.empty()) caption(package.warning.c_str(), color::warning);
             const float available = ImGui::GetContentRegionAvail().x;
             const bool icons = !compact || minimum + px(40) <= available;
+            if ((playLevel && package.level) ||
+                (playSea && modguest::supported() && package.sea && package.sdkEnabled.value_or(false) && !package.digest.empty())) {
+                ImGui::BeginDisabled(modBusy() || m_refreshSdk || !package.enabled || !package.warning.empty());
+                const float playWidth = std::max(px(138), measure(fonts().tab, tr("Play")).x + px(68));
+                if (button(tr("Play"), Tone::Cta, {std::min(available, playWidth), px(34)}, icons ? Icon::Play : Icon::None)) {
+                    if (package.level) playLevel({package.id, modRegion()});
+                    else playSea({package.id, package.digest, modRegion(), l10n::current()});
+                }
+                ImGui::EndDisabled();
+            }
             if (button(tr("Mod details"), Tone::Quiet, {std::min(detailsWidth, available), px(28)},
                        icons ? Icon::Info : Icon::None) || openFromCover)
                 ImGui::OpenPopup(tr("Mod details"));
             // The import button can be disabled while permissions are loading. Details remain safe to focus.
             if (m_mode == Mode::Sly3Mods) takeFocus(!input::tracker().lastWasMouse());
-            if (sly3()) {
+            if (sly3() && !package.level) {
                 const auto* edit = tr("Edit config");
                 if (ImGui::GetItemRectSize().x + px(6) + editWidth <= available) ImGui::SameLine(0, px(6));
                 else if (!compact) tighten(6);
@@ -686,6 +702,7 @@ private:
                         if (found != result.enabled.end()) package.sdkEnabled = found->second;
                         if (std::find(result.blocked.begin(), result.blocked.end(), package.id) != result.blocked.end())
                             package.warning = tr("Does not run: another mod is missing, or does the same.");
+                        package.sea = package.sea && result.sea.contains(package.id);
                         if (auto it = result.digests.find(package.id); it != result.digests.end()) package.digest = it->second;
                         if (auto it = result.dependents.find(package.id); it != result.dependents.end()) package.dependent = it->second;
                     }
@@ -748,7 +765,8 @@ private:
         if (m_modImport.valid() && m_modImport.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
                 const auto installed = m_modImport.get();
-                m_status = trf("Installed: %s loads %s now (Mods/Packages).", sly3() ? "Sly 3" : "Sly 2", installed.id.c_str());
+                m_status = installed.extra.contains("level_design") ? tr("Mod installed.") :
+                    trf("Installed: %s loads %s now (Mods/Packages).", sly3() ? "Sly 3" : "Sly 2", installed.id.c_str());
                 scanProjects();
             } catch (const cane::mods::SdkReviewRequired& review) {
                 startSdk(modsdk::Action::Import, {}, review.archive);
@@ -861,6 +879,8 @@ private:
         if (!modsdk::validId(id) || k.dir.filename() != id || !modsdk::plainPath(k.dir, true)) return;
         k.id = id;
         k.regional = modsdk::regionalManifest(meta);
+        k.sea = meta["launch"] == "sea" && meta["runtime"].is_object() &&
+                meta["runtime"]["abi"] == "0.1" && !meta["runtime"].contains("behavior");
         k.configurable = cane::mods::config::hasConfig(k.dir);
         k.name = field("name");
         if (k.name.empty()) k.name = k.id;
@@ -896,7 +916,12 @@ private:
                 k.version = std::move(m.version);
                 k.author = std::move(m.author);
                 k.description = std::move(m.description);
-                k.warning = cane::mods::mismatch(m, m_inst.game, m_inst.region, m_inst.filesFormat);
+                k.level = sly3() && m.extra.contains("level_design");
+                k.warning = cane::mods::mismatch(m, m_inst.game, k.level ? modRegion() : m_inst.region, m_inst.filesFormat);
+                if (k.level && k.enabled && k.warning.empty()) {
+                    try { cane::mods::levels::installed(k.dir, modRegion()); }
+                    catch (const std::exception& e) { k.warning = e.what(); }
+                }
             } else {
                 k.name = folder;
                 k.warning = std::move(error);

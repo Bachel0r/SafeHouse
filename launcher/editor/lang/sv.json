@@ -6,9 +6,9 @@
   "script": "latin"
  },
  "strings": {
+  "Review mod permissions in SlyForge.": "Granska moddens behörigheter i SlyForge.",
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Modden, behörigheterna och tidigare versioner tas bort för alla regioner. Sparfiler och inställningar behålls.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "Modden flyttas till Mods/Removed för alla regioner. Sparfiler och inställningar behålls.",
-  "Mod removed. Some files are still in use.": "Modden har tagits bort. Vissa filer används fortfarande.",
   "Could not remove the mod. Close the game and check the package files.": "Det gick inte att ta bort modden. Stäng spelet och kontrollera paketfilerna.",
   "Disable %s first. It needs this mod.": "Inaktivera först %s som behöver den här modden.",
   "Author": "Upphovsperson",
@@ -86,7 +86,6 @@
   "Importing mod package…": "Importerar modpaket…",
   "Install Sly 2 first (its game page).": "Installera Sly 2 först (på spelets sida).",
   "Install Sly 3 first (its game page).": "Installera Sly 3 först (på spelets sida).",
-  "Disable this mod in all regions": "Inaktivera den här modden i alla regioner",
   "Select Europe or USA for Sly 3 first.": "Välj först Europa eller USA för Sly 3.",
   "Install the latest SlyForge SDK to manage these mods.": "Installera senaste versionen av SlyForge SDK för att hantera dessa moddar.",
   "SlyForge could not complete the request.": "SlyForge kunde inte slutföra åtgärden.",

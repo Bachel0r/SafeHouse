@@ -6,6 +6,7 @@
 #include <atomic>
 #include <future>
 #include <map>
+#include <set>
 #include <thread>
 
 namespace cane::ui::modsdk {
@@ -43,7 +44,7 @@ inline bool validDigest(const std::string& value) {
 
 // This is a routing hint only. The selected reader validates the complete package before any grant.
 inline bool regionalManifest(const nlohmann::json& manifest) {
-    return manifest.contains("atmospheres") ||
+    return manifest.contains("launch") || manifest.contains("atmospheres") ||
            (manifest.contains("levelParts") && manifest["levelParts"].is_object());
 }
 
@@ -67,6 +68,7 @@ struct Result {
     std::string error;
     std::map<std::string, std::string> digests, dependents;
     bool cleanupPending = false;
+    std::set<std::string> sea;
 };
 
 inline Result readList(const std::string& output, const std::string& region) {
@@ -103,6 +105,9 @@ inline Result readList(const std::string& output, const std::string& region) {
         // As in runNative, allow a blocked grant to be switched off without opening the SDK.
         if (!result.enabled.emplace(id, granted).second) return {};
         if (granted && !running) result.blocked.push_back(id);
+        if (running && (region == "Europe" || region == "USA") && result.digests.contains(id) &&
+            entry.contains("Launch") && entry["Launch"] == "sea" &&
+            entry.contains("Abi") && entry["Abi"] == "0.1") result.sea.insert(id);
     }
     return result;
 }
@@ -259,7 +264,10 @@ inline Result runNative(const Request& request) {
                 for (const auto& [id, state] : modguest::list(request.mods, request.region)) {
                     result.enabled[id] = state.approved;
                     if (state.approved && !state.runs) result.blocked.push_back(id);
-                    if (validDigest(state.digest)) result.digests.emplace(id, state.digest);
+                    if (validDigest(state.digest)) {
+                        result.digests.emplace(id, state.digest);
+                        if (state.sea) result.sea.insert(id);
+                    }
                     for (const auto& dependency : state.dependencies) result.dependents.emplace(dependency, id);
                 }
                 break;
@@ -294,7 +302,7 @@ inline Result runNative(const Request& request) {
 inline Result dispatch(const Request& request, const std::atomic<bool>& stop) {
 #ifdef _WIN32
     if (request.action != Action::Approve && (request.region == "Europe" || request.region == "USA") && !findSdk().empty()) {
-        // Older SDKs reject the entire inventory when a single package uses regional files.
+        // Older SDKs can reject an inventory containing regional files or a standalone launch.
         // Keep the explicit SlyForge button and use the game's reader for regional libraries.
         if (request.action == Action::OpenSdk || !modguest::supported()) return run(request, stop);
         bool regional = request.regionalLibrary;
