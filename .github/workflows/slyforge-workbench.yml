@@ -28,9 +28,8 @@ on:
       - tools/SlyForgeSDK/src/help/**
       - tools/SlyForgeSDK/src/media/**
       - tools/SlyForgeSDK/blender/**
-      - downloads/slyforge-sdk/samples/astra-jetpack-pro/art/*.glb
-      - downloads/slyforge-sdk/samples/astra-jetpack-pro/cover.png
-      - downloads/slyforge-sdk/samples/astra-jetpack-pro/files/**/Audio/*.wav
+      - downloads/slyforge-sdk/samples/astra-jetpack-pro/**
+      - downloads/slyforge-sdk/universal/**
       - tools/SlyForgeSDK/samples/gadgets/**
       - tools/SlyForgeSDK/samples/vehicles/CanalCoupe.model.json
       - tools/SlyForgeSDK/samples/runtime/VeniceWatch.lua
@@ -77,6 +76,8 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/slyforge/
+            /downloads/slyforge-sdk/universal/
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/
             /tools/SlyForgeSDK/native/SlySdk.Native/Guest*.cs
             /tools/SlyForgeSDK/native/SlySdk.Native/ProjectArchive.cs
             /tools/SlyForgeSDK/native/SlySdk.Native/ProjectSession.cs
@@ -121,9 +122,8 @@ jobs:
             /tools/SlyForgeSDK/blender/slyforge_bridge.py
             /tools/SlyForgeSDK/blender/AstraJetpack.glb
             /tools/SlyForgeSDK/blender/AstraJetpack.builder.json
-            /downloads/slyforge-sdk/samples/astra-jetpack-pro/art/*.glb
-            /downloads/slyforge-sdk/samples/astra-jetpack-pro/cover.png
-            /downloads/slyforge-sdk/samples/astra-jetpack-pro/files/**/Audio/*.wav
+            /downloads/slyforge-sdk/universal/
+            /downloads/slyforge-sdk/samples/astra-jetpack-pro/
             /tools/SlyForgeSDK/samples/runtime/VeniceWatch.lua
             /tools/SlyForgeSDK/samples/gadgets/Survey-Jetpack.glb
             /tools/SlyForgeSDK/samples/gadgets/Survey-*.wav

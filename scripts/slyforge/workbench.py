@@ -14,6 +14,7 @@ if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONM
 
 ROOT = Path(os.environ["GITHUB_WORKSPACE"])
 SDK = ROOT / "tools/SlyForgeSDK"
+SAMPLES = ROOT / "downloads/slyforge-sdk/universal"
 TEMP = Path(os.environ["RUNNER_TEMP"])
 WORK = TEMP / "workbench"
 WIN = sys.platform == "win32"
@@ -75,6 +76,10 @@ def build():
     files["SlyMotionReader.exe"] = TEMP / "SlyMotionReader.exe"
     files["SlySafeHouseBridge.dll"] = TEMP / "bridge/SlySafeHouseBridge.dll"
     files["licenses/nlohmann-json.txt"] = ROOT / "licenses/nlohmann-json.txt"
+    starters = sorted(SAMPLES.glob("Samples/*/*.slyn"))
+    checked(len(starters) == 4, "Expected four universal starters in the project browser")
+    for starter in starters:
+        files[starter.relative_to(SAMPLES).as_posix()] = starter
     for name in (".exe", ".dll", ".deps.json", ".runtimeconfig.json"):
         files["SlyForge.Cli" + name] = cli / ("SlyForge.Cli" + name)
     archive(WORK, STUDIO, files, note)
@@ -119,9 +124,31 @@ def test_workbench(studio, cli):
     note("The workbench produced one PAL and USA package. The game was not started.")
 
 
+def test_examples(cli):
+    examples = sorted(SAMPLES.glob("Samples/*/*.slyn"))
+    examples.append(SAMPLES.parent / "samples/astra-jetpack-pro/Astra Jetpack Pro.slyn")
+    checked(len(examples) == 5, "Missing universal projects")
+    expected_ids = set()
+    for project in examples:
+        slug = project.parent.name
+        mod = "outback-survey-jetpack" if slug == "jetpack" else slug
+        packages = project.parent / "dist" if slug == "astra-jetpack-pro" else SAMPLES / "Packages"
+        original = run(cli, "inspect", packages / (mod + ".sly3mod"), "--region", "both", capture=True)
+        checked(original["id"] == mod and original["regions"] == ["Europe", "USA"], mod)
+        rebuilt = run(cli, "build", project, "--snapshot", "--region", "both", "-o",
+                      WORK / (mod + ".sly3mod"), capture=True)
+        for field in ("id", "version", "family", "abi", "regions", "permissions", "dependencies"):
+            checked(original[field] == rebuilt[field], f"{mod} changed {field} when rebuilt")
+        checked(not rebuilt["runtimeTested"], "A build must not claim gameplay coverage")
+        expected_ids.add(mod)
+        note(f"Rebuilt {mod} on {RID} with matching identity, permissions and PAL/USA support.")
+    checked(len(expected_ids) == 5, "Duplicate starter IDs")
+
+
 def test():
     checked(__debug__, "Python assertions must be enabled")
     cli = restore(WORK, PORTABLE) / ("SlyForge.Portable" + EXE)
+    test_examples(cli)
     for name in ("compatibility", "environments", "portable"):
         run(sys.executable, "-B", SDK / f"portable/test_{name}.py", cli, timeout=900)
         note(f"Portable {name} passed on {RID}.")

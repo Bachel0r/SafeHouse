@@ -5,7 +5,10 @@ on:
     branches: [main, feature/slyforge-astra-studio]
     paths:
       - '.github/workflows/slyforge-astra.yml'
-      - 'downloads/slyforge-sdk/samples/astra-jetpack-pro/**'
+      - 'downloads/slyforge-sdk/samples/**'
+      - 'downloads/slyforge-sdk/universal/**'
+      - 'scripts/slyforge/verify_universal.py'
+      - 'tools/SlyForgeSDK/native/SlySdk.Native/MainWindow.GameSamples.cs'
       - 'tools/SlyForgeSDK/guest/include/**'
       - 'tools/SlyForgeSDK/guest/tests/astra*'
 permissions:
@@ -26,7 +29,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             tools/SlyForgeSDK/guest
-            downloads/slyforge-sdk/samples/astra-jetpack-pro
+            tools/SlyForgeSDK/native/SlySdk.Native
+            scripts/slyforge
+            downloads/slyforge-sdk/samples
+            downloads/slyforge-sdk/universal
+      - name: Check the contents, covers, C++ sources and links of all five shared projects
+        run: python3 -B scripts/slyforge/verify_universal.py .
       - name: Check the WebAssembly toolchain
         run: |
           if ! command -v clang-18 || ! command -v wasm-ld-18; then
