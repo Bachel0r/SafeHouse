@@ -11,6 +11,7 @@
 #include "../editor/mod_review.h"
 #endif
 #include <imgui/ImGuiFileDialog.h>
+#include <memory>
 #include <optional>
 #if defined(CANE_ANDROID)
 #include "android/android_app.h"
@@ -31,6 +32,8 @@ class Sly3ModPage {
     std::shared_ptr<sly3mods::Review> pending = std::make_shared<sly3mods::Review>();
 #endif
     std::string region, error, removeId, removeName;
+    std::optional<std::string> removeDigest;
+    std::shared_ptr<bool> cleanupPending = std::make_shared<bool>(false);
     bool refresh = true, focusAfterEdit = false, fixture = false;
 #if !defined(CANE_ANDROID)
     bool picker = false;
@@ -156,7 +159,9 @@ class Sly3ModPage {
             const bool remove = button(tr("Uninstall"), Tone::Danger, {w, largeHeight()}, Icon::Trash);
             ImGui::EndDisabled();
             if (remove && !cancel) {
-                edit([id = removeId](auto& lib, auto& why, const auto&) { return lib.uninstall(id, why); });
+                edit([id = removeId, digest = removeDigest, cleanup = cleanupPending](auto& lib, auto& why, const auto&) {
+                    return lib.uninstall(id, why, digest, cleanup.get());
+                });
             }
             if (remove || cancel) { removeId.clear(); ImGui::CloseCurrentPopup(); }
             ImGui::EndPopup();
@@ -167,7 +172,9 @@ class Sly3ModPage {
     void row(const sly3mods::Item& item) {
         ImGui::PushID(item.id.c_str());
         beginCard("package", {}, 14);
-        const float actions = px(72) + std::max({measure(fonts().body, tr("Uninstall")).x,
+        const bool blocked = item.digest && item.enabled && !item.compatible;
+        const float disableWidth = blocked ? measure(fonts().body, tr("Disable this mod in all regions")).x : 0.f;
+        const float actions = px(72) + std::max({measure(fonts().body, tr("Uninstall")).x, disableWidth,
                                                   measure(fonts().tab, tr("On")).x, measure(fonts().body, tr("Off")).x});
         const float width = ImGui::GetContentRegionAvail().x;
         const bool wide = width >= actions + px(238);
@@ -188,9 +195,13 @@ class Sly3ModPage {
         const float w = ImGui::GetContentRegionAvail().x;
         const bool pair = !columns && w >= 2 * actions + px(8);
         const ImVec2 size{pair ? std::floor((w - px(8)) / 2) : w, largeHeight()};
+        const bool narrow = blocked && size.x < disableWidth + px(72);
+        if (narrow) textWrapped(tr("Disable this mod in all regions"), fonts().caption, color::text2);
+        const auto* label = blocked ? (narrow ? tr("Off###state") : tr("Disable this mod in all regions###state"))
+                                    : item.enabled ? tr("On###state") : tr("Off###state");
+        const bool active = item.enabled && !blocked;
         ImGui::BeginDisabled(!item.enabled && !item.compatible);
-        const bool change = button(item.enabled ? tr("On###state") : tr("Off###state"),
-                                   item.enabled ? Tone::Primary : Tone::Secondary, size, item.enabled ? Icon::Check : Icon::Power);
+        const bool change = button(label, active ? Tone::Primary : Tone::Secondary, size, active ? Icon::Check : Icon::Power);
         takeFocus(!input::tracker().lastWasMouse());
         ImGui::EndDisabled();
         if (change) {
@@ -204,7 +215,11 @@ class Sly3ModPage {
             if (library->setEnabled(item.id, !item.enabled, error)) refresh = true;
         }
         if (pair) ImGui::SameLine(0, px(8));
-        if (button(tr("Uninstall"), Tone::Quiet, size, Icon::Trash)) { removeId = item.id; removeName = name; }
+        if (button(tr("Uninstall"), Tone::Quiet, size, Icon::Trash)) {
+            removeId = item.id;
+            removeName = name;
+            removeDigest = item.digest;
+        }
         if (columns) ImGui::EndTable();
         endCard();
         ImGui::PopID();
@@ -238,6 +253,8 @@ public:
         region.clear();
         error.clear();
         removeId.clear();
+        removeDigest.reset();
+        cleanupPending = std::make_shared<bool>(false);
         focusAfterEdit = false;
         refresh = true;
     }
@@ -245,6 +262,10 @@ public:
         if (titleBar(tr("Manage mods"), true)) { shell.open(View::Game); return; }
         if (refresh && !busy) {
             reload();
+            if (*cleanupPending) {
+                shell.toast(tr("Mod removed. Some files are still in use."), false);
+                *cleanupPending = false;
+            }
             if (focusAfterEdit) { focusAfterEdit = false; requestFocus(); }
         }
         if (!error.empty()) textWrapped(error.c_str(), fonts().body, color::warning);

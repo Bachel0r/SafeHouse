@@ -98,9 +98,11 @@ inline Result readList(const std::string& output, const std::string& region) {
                 result.dependents.emplace(dep["Id"].get<std::string>(), id);
             }
         }
-        // A grant can be blocked in one region. Offer management in that case.
-        if (std::find(regions.begin(), regions.end(), region) == regions.end() || granted != running) continue;
-        if (!result.enabled.emplace(id, running).second) return {};
+        if (std::find(regions.begin(), regions.end(), region) == regions.end()) continue;
+        if (running && !granted) return {};
+        // As in runNative, allow a blocked grant to be switched off without opening the SDK.
+        if (!result.enabled.emplace(id, granted).second) return {};
+        if (granted && !running) result.blocked.push_back(id);
     }
     return result;
 }

@@ -286,8 +286,11 @@ class Menu
         {
             m_error.clear();
             m_confirm = false;
-            if (remove) Start("Removing mod...", [this, id = m_items[m_item].id] {
-                if (m_library->uninstall(id, m_error)) Reload();
+            if (remove) Start("Removing mod...", [this, id = m_items[m_item].id, digest = m_items[m_item].digest] {
+                bool pending = false;
+                if (!m_library->uninstall(id, m_error, digest, &pending)) return;
+                Reload();
+                if (pending) m_notice = "Mod removed. Some files are still in use.";
             });
         }
         else return true;

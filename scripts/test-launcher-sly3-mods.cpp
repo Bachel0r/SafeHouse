@@ -33,10 +33,14 @@ int main(int argc, char** argv) try {
     ])";
     const auto pal = sdk::readList(list, "Europe");
     const auto usa = sdk::readList(list, "USA");
-    check(pal.status == sdk::Status::Done && pal.enabled.size() == 2 &&
+    check(pal.status == sdk::Status::Done && pal.enabled.size() == 3 &&
           pal.enabled.at("enabled") && !pal.enabled.at("disabled"), "Wrong PAL switches");
+    check(pal.enabled.at("blocked") && pal.blocked == std::vector<std::string>{"blocked"},
+          "A blocked PAL grant must remain switchable");
     check(usa.status == sdk::Status::Done && usa.enabled.size() == 1 &&
-          usa.enabled.at("blocked"), "Wrong USA switches");
+          usa.enabled.at("blocked") && usa.blocked.empty(), "Wrong USA switches");
+    check(sdk::readList(R"([{"Id":"invalid","Enabled":false,"Regions":["Europe"],"ActiveRegions":["Europe"]}])",
+                        "Europe").status == sdk::Status::Failed, "Active package without permission");
     check(sdk::readList("[{}]", "Europe").status == sdk::Status::Failed, "Incomplete SDK response");
     check(!sdk::validId("demo.disabled") && !sdk::validId("..") &&
           !sdk::validId("bad/name") && !sdk::validId("NUL"), "Invalid package name");

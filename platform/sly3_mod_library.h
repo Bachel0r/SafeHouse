@@ -10,6 +10,7 @@
 #if defined(CANE_BUNDLED_JETPACK) && !defined(CANE_JETPACK_GUEST)
 #include "sha256.h"
 #endif
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <tuple>
@@ -60,6 +61,8 @@ inline int filesFormat(const fs::path& dataDir) {
 
 struct Item {
     std::string id, name, author, version, description, warning;
+    // Absent for legacy packages. An empty guest digest means verification failed.
+    std::optional<std::string> digest;
     fs::path cover;
     bool enabled = false, compatible = false, bundled = false;
 #ifdef CANE_MOBILE_GUEST
@@ -383,9 +386,15 @@ public:
                         }
                         item.guest = true;
                         item.compatible = leaf == item.id && ui::modguest::supported();
-                        item.enabled = item.compatible && states[item.id].approved;
+                        const auto& state = states[item.id];
+                        item.digest = state.digest;
+                        item.enabled = item.compatible && state.approved;
                         if (!item.compatible) item.warning = "Invalid installed mod folder.";
-                        else if (!item.enabled) item.warning = "Review mod";
+                        else if (item.enabled && !state.runs) {
+                            // Keep the permission switch usable even when the game cannot load this mod.
+                            item.compatible = false;
+                            item.warning = "Does not run: another mod is missing, or does the same.";
+                        } else if (!item.enabled) item.warning = "Review mod";
                     } else
 #endif
                     {
@@ -429,17 +438,30 @@ public:
             if (to != dir) fs::rename(dir, to);
         });
     }
-    bool uninstall(const std::string& id, std::string& error) {
+    bool uninstall(const std::string& id, std::string& error,
+                   [[maybe_unused]] const std::optional<std::string>& reviewedDigest = {},
+                   bool* cleanupPending = nullptr) {
+        if (cleanupPending) *cleanupPending = false;
         return attempt(error, [&] {
             const auto dir = locate(id);
             if (id == kJetpack) mark(statusDir() / kJetpack);
+            const auto doc = manifest(dir / mods::kManifestName);
+#ifdef CANE_MOBILE_GUEST
+            // Bind removal to the files shown before confirmation, including a change of package type.
+            if (reviewedDigest || doc.value("format_version", 0) == 3) {
+                require(reviewedDigest && !reviewedDigest->empty() && doc.value("format_version", 0) == 3,
+                        "The package has changed. Refresh the mod list.");
+                const bool pending = ui::modguest::retire(root, id, *reviewedDigest);
+                if (cleanupPending) *cleanupPending = pending;
+                return;
+            }
+#endif
             for (const auto& child : fs::recursive_directory_iterator(dir)) {
                 const auto type = kind(child.path());
                 require(type == fs::file_type::regular || type == fs::file_type::directory,
                         "Remove links or special files from this mod first.");
             }
             // Revoke permission, but retain user preferences, progress and saves.
-            const auto doc = manifest(dir / mods::kManifestName);
             const auto cover = doc.value("format_version", 0) == 3 ? sidecar("covers", id + ".png") : fs::path{};
             Temp removed(dir.parent_path());
             revoke(id);
