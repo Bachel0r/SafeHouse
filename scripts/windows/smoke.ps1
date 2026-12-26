@@ -62,12 +62,29 @@ function CheckImage([string] $png, [string] $what) {
 
 function UseMesa([string] $bin) {
     if ($Mesa) {
-        Copy-Item (Join-Path $Mesa '*.dll') $bin
+        # Never replace a file from the actual package.
+        foreach ($file in Get-ChildItem -LiteralPath $Mesa -File -Filter '*.dll') {
+            [IO.File]::Copy($file.FullName, (Join-Path $bin $file.Name), $false)
+        }
         $env:GALLIUM_DRIVER = 'llvmpipe'
     }
 }
 function RemoveMesa([string] $bin) {
-    if ($Mesa) { Get-ChildItem $Mesa -Filter *.dll | ForEach-Object { Remove-Item -Force (Join-Path $bin $_.Name) -ErrorAction SilentlyContinue } }
+    if (-not $Mesa) { return }
+    # Windows can keep a DLL mapped briefly after the window closes. A stale
+    # test DLL would make the non-recursive removal of bin fail much later.
+    foreach ($file in Get-ChildItem -LiteralPath $Mesa -File -Filter '*.dll') {
+        $path = Join-Path $bin $file.Name
+        for ($attempt = 0; $attempt -lt 50 -and (Test-Path -LiteralPath $path); $attempt++) {
+            try {
+                Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+                break
+            } catch {
+                if ($attempt -eq 49) { throw }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+    }
 }
 
 # --- The setup
@@ -129,7 +146,11 @@ Start-Sleep -Seconds 10
 $alive = $window -and -not $window.HasExited
 Check $alive "the launcher window stays open (title '$title')"
 Check ($title -ne '') 'SafeHouse.exe opens the launcher window'
-if ($alive) { Stop-Process -Id $window.Id -Force }
+if ($alive) {
+    $null = $window.Handle
+    Stop-Process -InputObject $window -Force
+    if (-not $window.WaitForExit(15000)) { throw 'Launcher did not exit before Mesa cleanup' }
+}
 RemoveMesa $bin
 
 # --- The portable zip (portable mode: user files under data/ beside bin/)
@@ -217,6 +238,12 @@ if ($UpdateTest) {
 # --- The uninstaller (it copies itself to %TEMP% and returns at once: wait for the folder to go)
 $p = StartAndWait (Join-Path $installed 'Uninstall.exe') '/S'
 for ($i = 0; $i -lt 60 -and (Test-Path $bin); $i++) { Start-Sleep -Milliseconds 500 }
+if ($p.ExitCode -ne 0 -or (Test-Path -LiteralPath $bin)) {
+    Write-Host "Uninstaller exit code $($p.ExitCode)"
+    if (Test-Path -LiteralPath $bin) {
+        Get-ChildItem -LiteralPath $bin -Force -Recurse | Select-Object -First 20 -ExpandProperty FullName
+    }
+}
 Check ($p.ExitCode -eq 0 -and -not (Test-Path $bin)) 'Uninstall.exe /S removes the installation'
 Check (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SafeHouse')) 'removed from Apps & features'
 
