@@ -16,13 +16,20 @@ function(cane_embed_sly3_jetpack target)
   list(APPEND args --guest)
   target_compile_definitions(${target} PRIVATE CANE_JETPACK_GUEST=1)
  endif()
- set(source "${CMAKE_CURRENT_BINARY_DIR}/generated/jetpack_${flavor}.cpp")
- add_custom_command(OUTPUT "${source}"
-  COMMAND "${Python3_EXECUTABLE}" -B "${script}/embed_jetpack.py" --samples "${samples}" --cpp "${source}" ${args}
-  DEPENDS "${script}/embed_jetpack.py" "${script}/jetpack_classic.py"
-          "${samples}/PAL/dist/outback-survey-jetpack.sly3mod"
-          "${samples}/USA/dist/outback-survey-jetpack.sly3mod"
-  VERBATIM)
- target_sources(${target} PRIVATE "${source}")
+ # The launcher and the installation tests link the same sample bytes.
+ set(bundle "cane_jetpack_${flavor}")
+ if(NOT TARGET ${bundle})
+  set(source "${CMAKE_CURRENT_BINARY_DIR}/generated/jetpack_${flavor}.cpp")
+  add_custom_command(OUTPUT "${source}"
+   COMMAND "${Python3_EXECUTABLE}" -B "${script}/embed_jetpack.py" --samples "${samples}" --cpp "${source}" ${args}
+   DEPENDS "${script}/embed_jetpack.py" "${script}/jetpack_classic.py"
+           "${samples}/PAL/dist/outback-survey-jetpack.sly3mod"
+           "${samples}/USA/dist/outback-survey-jetpack.sly3mod"
+   VERBATIM)
+  add_library(${bundle} OBJECT "${source}")
+  set_target_properties(${bundle} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_compile_features(${bundle} PRIVATE cxx_std_20)
+ endif()
+ target_sources(${target} PRIVATE $<TARGET_OBJECTS:${bundle}>)
  target_compile_definitions(${target} PRIVATE CANE_BUNDLED_JETPACK=1)
 endfunction()
