@@ -76,6 +76,13 @@ def main():
     print("PASS Bentley strikes and Adrenaline Burst", flush=True)
     check_murray(play(args, 26, "22", "L1@35+4", 550))
     print("PASS Murray Temporal Lock", flush=True)
+    # Remove Murray through Character before his normal release frame. The
+    # same guards must thaw even though he no longer receives actor updates.
+    swap = play(args, 26, "22", "L1@35+4,R1@110,SELECT@110,DOWN@112,CROSS@114,CROSS@116", 235,
+                SLY2N_DEBUGMENUPRINT="1", SLY2N_PCOPT="debugkeys=1")
+    check("character: Sly (was Murray)" in swap, "Character selection did not change from Murray to Sly")
+    check_murray(swap)
+    print("PASS changing characters during Temporal Lock", flush=True)
     check_binoc(play(args, 26, "", "R3@35+4,R3@115+4", 200, SLY2N_BINOCPRINT="1"))
     print("PASS Murray binocucom", flush=True)
 
