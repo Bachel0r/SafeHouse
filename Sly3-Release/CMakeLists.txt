@@ -94,9 +94,7 @@ if(SLY_RUNTIME)
     set_property(SOURCE main.cpp game.cpp modlua.cpp modloader.cpp runtime/game_host.cpp APPEND PROPERTY COMPILE_DEFINITIONS SLY_RUNTIME_WASM=1)
   endif()
   if(SLY_RUNTIME_BEHAVIOR)
-    set(sly3_command_sources runtime/lighting_api.cpp runtime/scene_api.cpp runtime/material_api.cpp
-        runtime/animation_api.cpp runtime/environment_api.cpp runtime/gameplay_api.cpp runtime/story_api.cpp
-        runtime/level_api.cpp runtime/world_map.cpp runtime/world_tile.cpp runtime/voyage.cpp)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/runtime/command_sources.cmake")
     target_sources(Sly3-Release PRIVATE ${sly3_command_sources})
     set(sly3_behavior_sources ${sly3_command_sources} po.cpp cheat.cpp frontend.cpp game/task3.cpp hudwidget.cpp render.cpp emitter.cpp gl.cpp modcharacter3.cpp cmworld.cpp cplcy.cpp gadget.cpp gadget_attachment.cpp game/rccar3.cpp game/ship3.cpp mod_vehicle_appearance.cpp
         mod_vehicle_driver.cpp mod_vehicle_feedback.cpp mod_vehicle_headlights.cpp mod_vehicle_menu.cpp
