@@ -56,7 +56,7 @@ int main(int argc, char** argv) try {
         check(lib.seed(err), "install");
         auto items=lib.list(err);
         check(items.size()==1 && items[0].id==package && items[0].bundled && !items[0].enabled
-              && items[0].author=="SlyForge" && items[0].version=="1.1.0" && !items[0].cover.empty(), "metadata");
+              && items[0].author=="Mr-Shakos" && items[0].version=="1.0.0" && !items[0].cover.empty(), "metadata");
         check(fs::is_regular_file(start/"mod.json") && !fs::exists(grant), "off by default");
         check(!lib.restore(err) && !lib.importFile(nativeFile,err), "no duplicate");
 #ifdef CANE_JETPACK_GUEST
@@ -103,12 +103,32 @@ int main(int argc, char** argv) try {
 #endif
         check(lib.importFile(nativeFile,err) && !lib.list(err).front().enabled, "manual data import");
         check(lib.uninstall(package,err),"remove data import");
-        file(packages/package/"mod.json", R"({"game":"sly2","format":"safehouse-mod","id":"outback-survey-jetpack"})");
+        file(packages/package/"mod.json", R"({"game":"sly2","format":"safehouse-mod","id":"astra-jetpack-pro"})");
         check(!lib.uninstall(package,err) && !lib.restore(err),"reject changed game and preserve named folder");
         keep();
     }
+    // Existing Survey users keep both their package state and their approvals.
+    // In particular a deleted starter cannot return after a change of package ID.
+    for (const std::string state : {"removed", "renamed", "disabled"}) {
+        const auto root = base / state / "Mods";
+        const auto oldGrant = root / ".slyforge" / "grants" / "outback-survey-jetpack.json";
+        const auto legacy = state == "removed" ? root / ".samples" / kPreviousJetpack :
+            root / "Packages" / (state == "renamed" ? "custom" : "outback-survey-jetpack.disabled") / "mod.json";
+        const std::string oldContent = state == "removed" ? "offered" :
+            R"({"game":"sly3","format":"safehouse-mod","id":"outback-survey-jetpack"})";
+        file(legacy, oldContent);
+        file(oldGrant, "prior choice");
+        Library upgrade(root, "USA", 3);
+        check(upgrade.seed(err) && fs::exists(root / ".samples" / package) &&
+              !fs::exists(root / "Packages" / package) && !fs::exists(root / "Packages" / (package+".disabled")),
+              "honor previous sample status");
+        check(upgrade.restore(err) && !fs::exists(root / ".slyforge" / "grants" / (package+".json")),
+              "offer Astra on demand without inheriting permission");
+        check(upgrade.uninstall(package,err) && upgrade.seed(err) && get(legacy)==oldContent &&
+              get(oldGrant)=="prior choice","leave previous sample untouched");
+    }
     const auto original = base / "prior" / "Mods";
-    file(original / "Packages" / "renamed" / "mod.json",R"({"game":"sly3","format":"safehouse-mod","id":"outback-survey-jetpack"})");
+    file(original / "Packages" / "renamed" / "mod.json",R"({"game":"sly3","format":"safehouse-mod","id":"astra-jetpack-pro"})");
     Library previous(original,"USA",0);
     check(previous.seed(err) && fs::exists(original/".samples"/package)
           && !fs::exists(original/"Packages"/package) && !fs::exists(original/"Packages"/(package+".disabled")),

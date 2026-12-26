@@ -7,7 +7,7 @@ function(cane_embed_sly3_jetpack target)
  endif()
  find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
  set(project_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
- set(samples "${project_root}/downloads/slyforge-sdk/samples/jetpack")
+ set(samples "${project_root}/downloads/slyforge-sdk/samples/astra-jetpack-pro")
  set(script "${project_root}/scripts/sly3")
  set(flavor classic)
  set(args)
@@ -23,8 +23,7 @@ function(cane_embed_sly3_jetpack target)
   add_custom_command(OUTPUT "${source}"
    COMMAND "${Python3_EXECUTABLE}" -B "${script}/embed_jetpack.py" --samples "${samples}" --cpp "${source}" ${args}
    DEPENDS "${script}/embed_jetpack.py" "${script}/jetpack_classic.py"
-           "${samples}/PAL/dist/outback-survey-jetpack.sly3mod"
-           "${samples}/USA/dist/outback-survey-jetpack.sly3mod"
+           "${samples}/dist/astra-jetpack-pro.sly3mod"
    VERBATIM)
   add_library(${bundle} OBJECT "${source}")
   set_target_properties(${bundle} PROPERTIES POSITION_INDEPENDENT_CODE ON)

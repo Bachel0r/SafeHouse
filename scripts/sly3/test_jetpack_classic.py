@@ -14,7 +14,7 @@ import zipfile
 from jetpack_classic import build
 
 
-PACKAGE = "outback-survey-jetpack"
+PACKAGE = "astra-jetpack-pro"
 ITEM = PACKAGE + ":ability"
 BASE = "files/Gadgets/Definitions/" + PACKAGE + "/"
 
@@ -41,19 +41,26 @@ def verify_package(source, output):
         definition = BASE + "ability.json"
         media = {
             "cover.png": "cover.png",
-            BASE + "Models/ability.glb": BASE + "Models/attachment.glb",
             BASE + "Audio/ability-start.wav": BASE + "Audio/start.wav",
             BASE + "Audio/ability-stop.wav": BASE + "Audio/stop.wav",
             BASE + "Audio/ability-overheat.wav": BASE + "Audio/limit.wav",
         }
-        require(sorted(dst.namelist()) == sorted(["mod.json", definition, *media]), "Unexpected archive entries")
+        model = BASE + "Models/ability.glb"
+        require(sorted(dst.namelist()) == sorted(["mod.json", definition, model, *media]), "Unexpected archive entries")
+        require(hashlib.sha256(dst.read(model)).hexdigest() ==
+                "32ae053656f0889aa9a43ad1488542f115f7c701b400fb60ae114ee40d968662",
+                "The data-only model must preserve the chassis and omit the scripted flames")
         for path, old in media.items():
             require(dst.read(path) == src.read(old), path)
         manifest = json.loads(dst.read("mod.json"))
         require(manifest["id"] == PACKAGE and manifest["game"] == "sly3" and manifest["format"] == "safehouse-mod"
                 and manifest["format_version"] == 1 and "permissions" not in manifest and "runtime" not in manifest
                 and sorted(manifest["regions"]) == ["Europe", "Europe v1.00", "USA"], "Invalid classic manifest")
-        require(json.loads(src.read("mod.json"))["runtime"]["key"] == ITEM, "Item identity changed")
+        guest = json.loads(src.read("mod.json"))
+        require(guest["runtime"]["key"] == ITEM and guest["runtime"]["abi"] == "behavior.2"
+                and sorted(guest["regions"]) == ["Europe", "USA"]
+                and sorted(guest["permissions"]) == ["behavior.ability", "hud.panel", "runtime.basic"],
+                "Unexpected region, runtime identity or permissions")
         expected = json.loads(src.read(definition))
         expected.update(behavior="jetpack", startSoundFile="ability-start.wav", stopSoundFile="ability-stop.wav",
                         overheatSoundFile="ability-overheat.wav")

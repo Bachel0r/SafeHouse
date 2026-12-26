@@ -9,7 +9,7 @@ from test_jetpack_classic import verify_package
 
 
 def check(executable: Path):
-    samples = Path(__file__).resolve().parents[2] / "downloads/slyforge-sdk/samples/jetpack"
+    samples = Path(__file__).resolve().parents[2] / "downloads/slyforge-sdk/samples/astra-jetpack-pro"
     with tempfile.TemporaryDirectory(prefix="sly3-library-") as directory:
         root = Path(directory)
         guest = root / "guest.sly3mod"

@@ -19,13 +19,18 @@ namespace fs = std::filesystem;
 namespace zip = cane::mods::archive_detail;
 using cane::mods::utf8Of;
 using cane::mods::pathOf;
-inline constexpr const char* kJetpack = "outback-survey-jetpack";
+inline constexpr const char* kJetpack = "astra-jetpack-pro";
+inline constexpr const char* kPreviousJetpack = "outback-survey-jetpack";
 #ifdef CANE_MOBILE_GUEST
 using Review = std::shared_ptr<ui::modguest::Review>;
 #endif
 
 #ifdef CANE_BUNDLED_JETPACK
 std::span<const unsigned char> bundledJetpack();
+#ifndef CANE_JETPACK_GUEST
+std::size_t universalJetpackSize();
+const char* universalJetpackDigest();
+#endif
 #endif
 
 // Read only the metadata prefix. A full installation manifest can be many MiB.
@@ -115,7 +120,7 @@ class Library {
         if (kind(marker) == fs::file_type::regular) return;
         require(kind(marker) == fs::file_type::not_found, "Unsafe mod sample marker.");
         std::ofstream file(marker, std::ios::binary);
-        file << "Offered once. Removing the sample is permanent until a manual import.\n";
+        file << "Offered once. Use Restore Jetpack or import a package to get it back.\n";
         file.close();
         require(bool(file), "Cannot record the mod sample preference.");
     }
@@ -189,14 +194,14 @@ class Library {
     // Classic targets only understand this exact reviewed sample. A third party
     // using the same display name, manifest ID or model never runs through here.
     static bool isUniversalJetpack(const fs::path& input) {
-        if (kind(input) != fs::file_type::regular || fs::file_size(input) != 840546) return false;
+        if (kind(input) != fs::file_type::regular || fs::file_size(input) != universalJetpackSize()) return false;
         std::ifstream file(input, std::ios::binary);
         Sha256 digest;
         char block[8192];
         while (file.read(block, sizeof(block)) || file.gcount() > 0)
             digest.update(block, static_cast<size_t>(file.gcount()));
         return file.eof() && !file.bad() &&
-               digest.hex() == "1c5c08daceca13c27e9799d1d71a8fa5bdf0a6f001471dc454849ad19eee7ef5";
+               digest.hex() == universalJetpackDigest();
     }
 #endif
     void install(const fs::path& source, bool builtIn) {
@@ -273,6 +278,13 @@ class Library {
             if (automatic && kind(marker) == fs::file_type::regular) return;
             require(kind(marker) == fs::file_type::not_found || kind(marker) == fs::file_type::regular,
                     "Unsafe mod sample marker.");
+            // Keep the user's choice on upgrade. A previous Survey offer or
+            // import consumes the automatic offer, but not manual restoration.
+            if (automatic && (kind(marker.parent_path() / kPreviousJetpack) == fs::file_type::regular ||
+                              reserved(packages(true), kPreviousJetpack))) {
+                mark(marker);
+                return;
+            }
             if (reserved(packages(true), kJetpack)) {
                 mark(marker);
                 require(automatic, "The Jetpack is already installed.");
