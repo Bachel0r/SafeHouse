@@ -2,6 +2,7 @@
 // Asks the player about a Sly 3 mod with program code before it may run: who made it, for which editions, and what it
 // can do. The game enforces the same list (Sly3-Release/runtime/command_rights.h, host.h).
 #include "mod_guest.h"
+#include "../ui/shell.h"
 #include "../ui/widgets.h"
 
 #include <algorithm>
@@ -77,13 +78,12 @@ public:
         const char* allow = mod.staged.empty() ? tr("Allow and turn on") : tr("Install and turn on");
         const float width = ImGui::GetContentRegionAvail().x;
         const float buttons = measure(fonts().body, tr("Cancel")).x + measure(fonts().tab, allow).x + 4 * px(20) + px(8);
-#ifdef CANE_MOBILE_GUEST
         const bool stacked = buttons > width;
-#else
-        constexpr bool stacked = false;
-#endif
         const float footer = controlHeight() + px(12) + (stacked ? controlHeight() + ImGui::GetStyle().ItemSpacing.y : 0);
         beginCard("mod-review", {0, -footer}, 14, true);
+        // Keep the stick on the text while the modal's action buttons have focus.
+        if (ImGui::IsWindowAppearing()) ImGui::SetScrollY(0.f);
+        else padScrollHere(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
         textWrapped(mod.name.c_str(), fonts().heading, color::text);
         std::string line = std::string(tr("Version")) + " " + mod.version;
         if (!mod.author.empty()) line += " · " + mod.author;
