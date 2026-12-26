@@ -6954,8 +6954,10 @@ bool Initialize(GLFWwindow* window, const Options& options, std::string* error)
                    : vkCreateDevice(g_phys, &dci, nullptr, &g_device) != VK_SUCCESS)
         return fail(g_external ? "the OpenXR runtime could not create the Vulkan device" : "vkCreateDevice failed");
     if (!LoadDevice(g_device, g_devApi, error)) return fail(error ? *error : "device entry points");
-    if (g_feat.pushDescriptors && !vkCmdPushDescriptorSetKHR) return fail("no vkCmdPushDescriptorSetKHR");
-    if (!vkCmdSetColorBlendEnableEXT || !vkCmdSetColorBlendEquationEXT || !vkCmdSetColorWriteMaskEXT) g_feat.eds3 = false;
+    // The local vkCmd* wrappers always exist. Check the optional driver entry points they call.
+    if (g_feat.pushDescriptors && !cane::vk::vkCmdPushDescriptorSetKHR) return fail("no vkCmdPushDescriptorSetKHR");
+    if (!cane::vk::vkCmdSetColorBlendEnableEXT || !cane::vk::vkCmdSetColorBlendEquationEXT || !cane::vk::vkCmdSetColorWriteMaskEXT)
+        g_feat.eds3 = false;
     g_vkResetQueryPool = reinterpret_cast<PFN_vkResetQueryPool>(vkGetDeviceProcAddr(g_device, g_devApi >= VK_API_VERSION_1_2 ? "vkResetQueryPool" : "vkResetQueryPoolEXT"));
     if (!g_vkResetQueryPool) return fail("no vkResetQueryPool");
     vkGetDeviceQueue(g_device, g_queueFamily, 0, &g_queue);

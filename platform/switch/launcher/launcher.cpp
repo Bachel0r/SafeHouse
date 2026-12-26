@@ -11,6 +11,7 @@
 // pulse, the orange (playable) and red (not) borders, the status lines under the covers and the detail line at the
 // top; drawn here with Dear ImGui on the GL layer (switch_ui.h), as the installer is.
 #include "update.h"
+#include "mods.h"
 #include "../runtime.h"
 #include "../switch_ui.h"
 #include "../../games.h"
@@ -201,7 +202,11 @@ public:
             if (panel) DrawUpdate(ImGui::GetForegroundDrawList(), update);
             m_ui.End();
             if (result < 0) return nullptr;
-            if (result > 0) return m_games[size_t(m_selected)].game;
+            if (result == 2)
+            {
+                if (!Mods::Menu().Run(m_ui, GetPaths().base)) return nullptr;
+            }
+            else if (result > 0) return m_games[size_t(m_selected)].game;
         }
     }
 
@@ -230,13 +235,19 @@ private:
     }
 
 
-    // 1: a game chosen; -1: quit; 0: go on
+    bool HasMods(const GameSlot& slot) const
+    {
+        return slot.info->id == cane::GameId::Sly3 && slot.active && !slot.toInstall;
+    }
+
+    // 2: open Sly 3 mods; 1: a game chosen; -1: quit; 0: go on
     int InputMain()
     {
         const u64 pressed = m_ui.Pressed();
         if (pressed & (HidNpadButton_Plus | HidNpadButton_B)) return -1;
         if (pressed & HidNpadButton_AnyLeft) Move(-1);
         if (pressed & HidNpadButton_AnyRight) Move(1);
+        if ((pressed & HidNpadButton_X) && HasMods(m_games[size_t(m_selected)])) return 2;
         if (pressed & HidNpadButton_A) return Choose(size_t(m_selected));
         // touch: a cover starts its game
         if (ImGui::IsMouseClicked(0))
@@ -245,6 +256,11 @@ private:
             for (size_t i = 0; i < m_games.size(); ++i)
             {
                 const ImVec2 p = CoverPos(i);
+                if (HasMods(m_games[i]) && Mods::LauncherButton(p.x, CoverWidth()).Touched())
+                {
+                    m_selected = int(i);
+                    return 2;
+                }
                 if (!Inside(m, p, ImVec2(p.x + CoverWidth(), p.y + CoverHeight()))) continue;
                 m_selected = int(i);
                 m_pulse = 0.0f;
@@ -397,6 +413,8 @@ private:
             if (!g.active) dl->AddRectFilled(a, b, IM_COL32(0, 0, 0, 115));
             if (g.hd) HdMark(dl, a, b, selected);
             const ImVec2 base = CoverPos(i);
+            if (HasMods(g))
+                Mods::LauncherButton(base.x, CoverWidth()).Draw(selected ? "(X)  SLY 3 MODS" : "SLY 3 MODS", selected);
             const ImU32 red = IM_COL32(235, 95, 75, 255);
             const ImU32 statusColor = g.toInstall || !g.active ? red : IM_COL32(255, 185, 80, 255);
             if (!g.status.empty() && (!g.toInstall || selected))

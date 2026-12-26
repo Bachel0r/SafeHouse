@@ -268,6 +268,8 @@ cane_switch_game(sly3_game sly3 "$<TARGET_FILE:cane_sly3_lua>")
 target_include_directories(sly3_game PRIVATE "${root}/Sly3-Release" "${root}/platform" "${root}/platform/render" "${root}/Libraries/miniz" "${root}/Libraries/lz4"
   "${root}/assets/prompts" "${gen}/prompts" "${gen}/sly3")
 target_compile_definitions(sly3_game PRIVATE "SLY2N_DEV_ROOT=\"sdmc:/switch/SafeHouse\"" "CANE_TEXMOD_CACHE_GAME=\"sly3\"" CANE_HAVE_PROMPT_ATLAS=1 CANE_HAVE_GAMECONTROLLERDB=1)
+include("${root}/cmake/sly3-gadget-model.cmake")
+cane_sly3_gadget_model(sly3_game "${root}")
 file(MAKE_DIRECTORY "${gen}/sly3")
 add_custom_command(OUTPUT "${gen}/sly3/embedded_shaders.h"
   COMMAND ${CMAKE_COMMAND} -DSOURCE=${root}/Sly3-Release "-DEXTRA=${root}/Sly2-Release/vrfull.vert|${root}/Sly2-Release/fsreasu.frag|${root}/Sly2-Release/fsrrcas.frag" -DOUTPUT=${gen}/sly3/embedded_shaders.h -P ${root}/cmake/embed-shaders.cmake
@@ -348,6 +350,9 @@ set_source_files_properties(${cane_switch_game_objects} PROPERTIES EXTERNAL_OBJE
 add_executable(safehouse "${root}/platform/switch/launcher/launcher.cpp" "${root}/platform/switch/launcher/update.cpp"
   "${gen}/launcher_assets.h" "${gen}/deko_shaders.cpp" ${cane_switch_game_objects})
 set_target_properties(safehouse PROPERTIES OUTPUT_NAME ${cane_program} SUFFIX ".elf")
+# The launcher imports Sly 3 packages. Each game's miniz symbols stay local to its object.
+target_sources(safehouse PRIVATE "${root}/Libraries/miniz/miniz.c")
+target_include_directories(safehouse PRIVATE "${root}/Libraries/miniz")
 target_link_libraries(safehouse PRIVATE cane_switch)
 target_compile_options(safehouse PRIVATE ${cane_switch_options})
 if(CANE_BUILD_BENTLEY)
@@ -359,6 +364,10 @@ if(sly1_switch_installer)
 else()
   # (platform/switch/launcher/launcher.cpp: no cane_game_sly1; Sly 1's cover reads "not ported yet")
   target_compile_definitions(safehouse PRIVATE CANE_SWITCH_NO_SLY1)
+endif()
+if(TARGET sly3_game)
+  include("${root}/cmake/sly3-jetpack.cmake")
+  cane_embed_sly3_jetpack(safehouse)
 endif()
 set_property(TARGET safehouse PROPERTY CXX_LINKER_LAUNCHER "${link_launcher}")
 # every pthread starts on cores 1-2 and getenv is cached (platform/switch/runtime.cpp)

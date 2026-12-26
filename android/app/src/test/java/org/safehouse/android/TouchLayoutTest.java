@@ -57,6 +57,50 @@ public class TouchLayoutTest {
         }
     }
 
+    @Test public void largeThumbControlsStayDistinctAndReachable() {
+        for (int[] screen : new int[][] {{1920, 1080}, {1280, 800}, {2048, 1536}, {2400, 1080}}) {
+            for (float scale : new float[] {1.2f, 1.25f, 1.3f, TouchLayout.MAX_SCALE}) {
+                TouchLayout l = new TouchLayout();
+                l.setScale(scale);
+                l.layout(screen[0], screen[1], 0, 0, 0, 0);
+                String where = screen[0] + "x" + screen[1] + " scale " + scale;
+                assertEquals(where, .15f * screen[1] * scale, l.stickRadius, EPSILON);
+                for (int g = 0; g < TouchLayout.GROUPS; ++g) {
+                    float[] e = l.groupExtent[g];
+                    assertTrue(where, l.groupX[g] >= e[0] && l.groupX[g] + e[2] <= screen[0] + EPSILON);
+                    assertTrue(where, l.groupY[g] >= e[1] && l.groupY[g] + e[3] <= screen[1] + EPSILON);
+                    for (int other = g + 1; other < TouchLayout.GROUPS; ++other)
+                        assertFalse(where + " overlaps " + g + "/" + other, overlap(l, g, other));
+                }
+                for (int key : new int[] {TouchLayout.STICK, TouchLayout.FACE, TouchLayout.L3, TouchLayout.R3})
+                    assertEquals(where, key, l.targetAt(l.x[key], l.y[key]));
+                l.setContext(TouchLayout.CONTEXT_MENU);
+                assertEquals(where, TouchLayout.EDIT, l.targetAt(l.x[TouchLayout.EDIT], l.y[TouchLayout.EDIT]));
+                for (int i = 0; i < 4; ++i) {
+                    assertEquals(where, TouchLayout.DPAD, l.targetAt(l.dpadX(i), l.dpadY(i)));
+                    assertEquals(where, TouchLayout.FACE, l.targetAt(l.faceX(i), l.faceY(i)));
+                }
+            }
+        }
+    }
+
+    @Test public void constrainedThumbLayoutRecoversAfterWindowResize() {
+        TouchLayout l = new TouchLayout();
+        l.setScale(TouchLayout.MAX_SCALE);
+        final int h = 1080;
+        for (int w : new int[] {1440, 1620, 1728, 1920}) {
+            for (float[] hole : new float[][] {null, {10, 80, 140, 165}, {0, 410, 80, 640}}) {
+                l.setCutouts(hole);
+                l.layout(w, h, 16, 24, 15, 24);
+                assertFalse("width " + w, overlap(l, TouchLayout.G_STICK, TouchLayout.G_FACE));
+                assertEquals(TouchLayout.MAX_SCALE, l.scale, EPSILON);
+            }
+        }
+        l.setCutouts(null);
+        l.layout(2400, h, 0, 0, 0, 0);
+        assertEquals(.15f * h * TouchLayout.MAX_SCALE, l.stickRadius, EPSILON);
+    }
+
     @Test public void cutoutInsetsMoveControlsIntoTheSafeArea() {
         TouchLayout plain = phone(), notch = new TouchLayout();
         notch.layout(2400, 1080, 120, 0, 90, 0);

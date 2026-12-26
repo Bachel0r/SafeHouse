@@ -195,6 +195,8 @@ if(CANE_BUILD_SLY3)
  add_subdirectory(Sly3-Release)
  cane_ios_framework(Sly3-Release Sly3Release)
  target_include_directories(Sly3-Release PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/platform/apple")
+ include(cmake/sly3-jetpack.cmake)
+ cane_embed_sly3_jetpack(cane-launcher)
  list(APPEND cane_ios_games Sly3-Release)
 endif()
 

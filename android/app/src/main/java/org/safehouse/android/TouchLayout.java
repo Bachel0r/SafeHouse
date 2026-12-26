@@ -106,7 +106,20 @@ final class TouchLayout {
     void layout(float w, float h, float left, float top, float right, float bottom) {
         width = w; height = h; insetLeft = left; insetTop = top; insetRight = right; insetBottom = bottom;
         unit = Math.max(1, Math.min(w, h));
-        final float u = unit * scale;
+        // A cutout or waterfall edge can consume the last space between the
+        // thumbs on a tablet. Fit only the automatic layout and keep the saved
+        // scale so a wider window immediately restores the selected size.
+        float size = Float.isNaN(scale) ? DEFAULT_SCALE : scale;
+        while (size > MIN_SCALE) {
+            arrange(w, h, left, top, right, bottom, unit * size);
+            if (offsetX[G_STICK] != 0 || offsetY[G_STICK] != 0 ||
+                offsetX[G_FACE] != 0 || offsetY[G_FACE] != 0 ||
+                groupX[G_STICK] + groupExtent[G_STICK][2] <= groupX[G_FACE] - groupExtent[G_FACE][0]) return;
+            size -= .025f;
+        }
+        arrange(w, h, left, top, right, bottom, unit * MIN_SCALE);
+    }
+    private void arrange(float w, float h, float left, float top, float right, float bottom, float u) {
         stickRadius = .15f * u; knobRadius = .066f * u; cameraRadius = .105f * u;
         faceSpacing = .118f * u; faceRadius = .066f * u;
         dpadArm = .1f * u; dpadHalf = .052f * u; clickRadius = .05f * u;
@@ -116,7 +129,8 @@ final class TouchLayout {
         final float face = faceSpacing + faceRadius;
         // The stick-click buttons sit inward of the stick and of the face buttons, low, and move with them.
         final float click = .025f * u + 2 * clickRadius;
-        setExtent(G_STICK, stickRadius, stickRadius, stickRadius + click, stickRadius);
+        final float stick = Math.max(stickRadius, dpadArm + dpadHalf);
+        setExtent(G_STICK, stick, stick, stickRadius + click, stick);
         setExtent(G_FACE, face + click, face, face, face);
         // The menu-only Layout pill hangs below L1, in the free space above the
         // D-pad and clear of the game's top-center pause counters.
@@ -127,18 +141,21 @@ final class TouchLayout {
         setExtent(G_RIGHT, pillWidth / 2, pillHeight + gap / 2, pillWidth / 2, pillHeight + gap / 2);
         setExtent(G_CENTER, centerSpacing + smallWidth / 2, smallHeight / 2, centerSpacing + smallWidth / 2, smallHeight / 2);
         final float m = unit;
-        place(G_STICK, left + .12f * m + stickRadius, h - bottom - .1f * m - stickRadius);
+        // On 4:3 tablets, use the outer margins before sacrificing the space
+        // between L3 and R3. Keep the requested button size.
+        final float thumbWidth = stick + stickRadius + 2 * click + 2 * face;
+        final float margin = clamp((w - left - right - thumbWidth - .02f * m) / .19f, 0, m);
+        place(G_STICK, left + .12f * margin + stickRadius, h - bottom - .1f * m - stickRadius);
         // Raised off the bottom edge: the thumb rests below it and the game's
         // bottom-right HUD (room code, hints) stays readable.
-        place(G_FACE, w - right - .07f * m - face, h - bottom - .12f * m - face);
+        place(G_FACE, w - right - .07f * margin - face, h - bottom - .12f * m - face);
         // Shoulders start below the game's top-left button-hint panel.
         place(G_LEFT, left + .05f * m + pillWidth / 2, top + .14f * m + pillHeight + gap / 2);
         place(G_RIGHT, w - right - .05f * m - pillWidth / 2, top + .14f * m + pillHeight + gap / 2);
         place(G_CENTER, w / 2, top + .035f * m + smallHeight / 2);
         for (int group = 0; group < GROUPS; ++group) avoidCutouts(group);
         // Large sizes on squarer screens (or a shoulder group lowered under a
-        // cutout) can stack a shoulder column onto the thumb control below it:
-        // slide the thumb control inward instead.
+        // cutout) can stack a shoulder column onto the thumb control below it.
         lower(G_LEFT, G_CENTER); lower(G_RIGHT, G_CENTER);
         separate(G_STICK, G_LEFT, 1); separate(G_FACE, G_RIGHT, -1);
 
@@ -183,6 +200,16 @@ final class TouchLayout {
         final float[] e = groupExtent[group], f = groupExtent[fixed];
         final float gap = .02f * unit;
         if (groupY[group] - e[1] >= groupY[fixed] + f[3] + gap || groupY[group] + e[3] <= groupY[fixed] - f[1] - gap) return;
+        if (groupX[group] - e[0] >= groupX[fixed] + f[2] + gap || groupX[group] + e[2] <= groupX[fixed] - f[0] - gap) return;
+        // Moving both thumb groups inward can put L3 on top of R3. Use
+        // space below the shoulders first, without changing a dragged row.
+        final float below = groupY[fixed] + f[3] + e[1];
+        final float last = height - insetBottom - e[3];
+        if (offsetY[group] == 0 && below + .005f * unit <= last) {
+            groupY[group] = Math.min(below + gap, last);
+            avoidCutouts(group);
+            if (groupY[group] >= below) return;
+        }
         if (direction > 0) groupX[group] = Math.max(groupX[group], groupX[fixed] + f[2] + gap + e[0]);
         else groupX[group] = Math.min(groupX[group], groupX[fixed] - f[0] - gap - e[2]);
     }

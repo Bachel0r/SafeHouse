@@ -4667,7 +4667,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         hackgame3::CollectRibbonDraws(scene, cam.pos, s_aextra);   // (class 0x81: the hacking game's lasers)
         if (static const bool s_fList = std::getenv("SLY2N_EXTRALIST") != nullptr; s_fList)
             for (const EXTRADRAW& x : s_aextra)
-                std::fprintf(stderr, "extradraw sgs %d glob %d at %.0f %.0f %.0f\n", x.psgs ? x.psgs->oid : -1, x.iglob, x.mat[3].x, x.mat[3].y, x.mat[3].z);
+                std::fprintf(stderr, "extradraw sgs %d glob %zu at %.0f %.0f %.0f\n", x.psgs ? x.psgs->oid : -1, x.iglob, x.mat[3].x, x.mat[3].y, x.mat[3].z);
     }
     for (const EXTRADRAW& x : s_aextra)
     {

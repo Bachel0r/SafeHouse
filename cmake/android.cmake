@@ -154,6 +154,8 @@ option(CANE_BUILD_SLY3 "Build Sly 3 (Sly3-Release) into the Android app" ON)
 set(cane_android_games Sly2-Release)
 if(CANE_BUILD_SLY3)
  add_subdirectory(Sly3-Release)
+ include(cmake/sly3-jetpack.cmake)
+ cane_embed_sly3_jetpack(cane-launcher)
  list(APPEND cane_android_games Sly3-Release)
 endif()
 

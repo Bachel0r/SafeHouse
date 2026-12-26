@@ -38,6 +38,8 @@
 #ifdef CANE_LAUNCHER_EDITOR
 #include "editor/editor_page.h"
 #include "editor/loc_page.h"
+#else
+#include "ui/sly3_mod_page.h"
 #endif
 #include "update.h"
 #include "launcher_game_sly1.h"
@@ -395,6 +397,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ui::EditorPage editorPage(backend);
     // A separate instance keeps pending file selections and imports bound to the right game.
     ui::EditorPage sly3Mods(backend, ui::EditorPage::Mode::Sly3Mods);
+    if (!fixture) sly3Mods.seedInstalledJetpack();
     page.openSly3Mods = [&] {
         sly3Mods.open();
         shell.open(ui::View::Mods);
@@ -407,6 +410,12 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     page.openLocalisation = [&] {
         locPage.open();
         shell.open(ui::View::Localisation);
+    };
+#else
+    ui::Sly3ModPage sly3Mods(backend, job, shell, fixture && !fixture->live);
+    page.openSly3Mods = [&] {
+        sly3Mods.open();
+        shell.open(ui::View::Mods);
     };
 #endif
     // "Re-extract" with the remembered disc image: the install page, already installing.
@@ -633,6 +642,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             install.invalidate();
             if (installed >= 0 && message == "Completed") {
                 const GameId id = static_cast<GameId>(installed);
+#ifdef CANE_LAUNCHER_EDITOR
+                if (id == GameId::Sly3) sly3Mods.seedInstalledJetpack();
+#endif
                 shell.toast(cane::trf("%s is installed.", cane::game(id).title));
                 if (shell.view == ui::View::Install && shell.game == id) shell.open(ui::View::Game);
             } else if (message == "Completed" && lastLabel == "Verification")
@@ -747,9 +759,11 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             case ui::View::Settings: settings.draw(gameRunning || busy); break;
             case ui::View::About: ui::aboutPage(); break;
 #ifdef CANE_LAUNCHER_EDITOR
-            case ui::View::Editor: editorPage.draw(); break;
-            case ui::View::Mods: sly3Mods.draw(); break;
+            case ui::View::Editor: editorPage.draw(busy); break;
+            case ui::View::Mods: sly3Mods.draw(busy); break;
             case ui::View::Localisation: locPage.draw(); break;
+#else
+            case ui::View::Mods: sly3Mods.draw(gameRunning || busy); break;
 #endif
             default: break;
             }

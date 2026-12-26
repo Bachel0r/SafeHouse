@@ -1139,7 +1139,7 @@ std::string StrGadgetScript(int id)
 bool FitGuestGadgetCaption(const FONTBRX& font, const FONTBRX* icons, std::string& text, float width, float& size)
 {
     const auto* def = sly3::FindGadgetDefinition(s_gm.key);
-    if (!def || !def->isGuest() || s_gm.msg != -1 || width <= 0 || size <= 0) return false;
+    if (!def || s_gm.msg != -1 || width <= 0 || size <= 0) return false;
     const auto caption = icons ? StrPromptFallbackText(text) : text;
     for (int step = 20; step >= 1; --step)
     {

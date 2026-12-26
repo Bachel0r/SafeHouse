@@ -269,6 +269,8 @@ ImportStatus isoSelection() { return importStatus("isoStatus"); }
 void requestDriverImport() { call("importDriver"); }
 ImportStatus driverImport() { return importStatus("driverStatus"); }
 ImportStatus modImport() { return importStatus("modStatus"); }
+void requestSly3Archive() { call("selectSly3Archive"); }
+ImportStatus sly3Archive() { return importStatus("sly3ArchiveStatus"); }
 void requestHackpackImport(bool tree) {
     Environment e;
     e.env->CallStaticVoidMethod(bridge, e.method("importHackpack", "(Z)V"), jboolean(tree));
