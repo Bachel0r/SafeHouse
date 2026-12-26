@@ -63,6 +63,7 @@
 #include "../joy.h"
 #include "../objmethod.h"
 #include "../sound.h"
+#include "../splitscreen3.h"
 #include "../so.h"
 #include "../trigger.h"
 #include "../sw.h"
@@ -1859,6 +1860,17 @@ void HoldPlayersPaused3(int sel, bool fHold)
             if (fHold) ++GAMESCPTHOST3::s_ac1180[i];
             else if (GAMESCPTHOST3::s_ac1180[i] > 0) --GAMESCPTHOST3::s_ac1180[i];
         }
+}
+
+void PausePlayers3(int sel, int kind, bool fPause)
+{
+    if (!fPause) return s_host.ResumeGame(sel, kind);
+    s_host.PauseGame(sel, kind);
+    // 0x1A97B8 also clears this frame's input for the selected player records (0, 1 or both).
+    if (!s_psw || std::getenv("SLY3_NOPADPAUSE")) return;
+    for (int seat = 0; seat < 2; ++seat)
+        if (sel != 1 - seat)
+            if (PADCTL* pad = PpadctlOfSo3(split3::PloPlayer(s_psw, seat))) ClearPadctl(pad);
 }
 
 // orig3: 0x1A9478 alone (sel: the actor's +0x130; -1 both players): the selected players' pads paused (+0x1180)

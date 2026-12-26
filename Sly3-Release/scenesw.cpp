@@ -26,6 +26,10 @@
 #include "trail.h"
 #include "splitscreen3.h"
 #include "vehiclehooks.h"
+#include "asega.h"
+#include "sm.h"
+#include "xf.h"
+#include "modmotion_draw.h"
 #include "cplcy.h"
 #include "spliceglue.h"
 #include <cmath>
@@ -247,8 +251,10 @@ void PlaceGlobsetEntry(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
     sgs.fTransform = true;
 }
 
-void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs)
+void PlaceGlobsetFinish(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
 {
+    if (!sly3::motion::active.empty() && g_psw)
+        sly3::motion::apply(g_psw->serial, g_psw->filter, palo, sgs, delta.f ? &delta.dmat : nullptr);
     const GLOBSET& gs = *sgs.pglobset;
     const glm::mat4 matAlo = palo->axf.empty() ? glm::mat4(1.0f) : palo->axf[0]->matWorld;
     // Rigid groups can move away from the object's own bounds, as on the rising firework wheel in China.
@@ -316,7 +322,7 @@ void PlaceGlobset(ALO* palo, SCENEGLOBSET& sgs)
     const PLACEDELTA delta = PlaceGlobsetPrepare(palo, sgs);
     PlaceGlobsetRange(palo, sgs, delta, 0, sgs.pglobset->aglob.size());
     PlaceGlobsetEntry(palo, sgs, delta);
-    PlaceGlobsetFinish(palo, sgs);
+    PlaceGlobsetFinish(palo, sgs, delta);
 }
 
 // a run of an entry's groups for the helpers: at most CGLOB_PLACE groups, the entry's own part with its first
@@ -453,7 +459,7 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
         }
     });
     for (size_t i = 0; i < c; ++i)
-        if (s_afPlace[i]) PlaceGlobsetFinish(apalo[i], scene.aglobset[i]);
+        if (s_afPlace[i]) PlaceGlobsetFinish(apalo[i], scene.aglobset[i], s_adelta[i]);
 }
 
 void InvalidateSceneDrawnTests() { s_drawn.fValid = false; }

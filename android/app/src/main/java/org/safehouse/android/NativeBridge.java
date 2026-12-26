@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Private application bridge. Native game and tools keep their existing JSONL IPC. */
 public final class NativeBridge {
     static final int PICK_ISO = 301, PICK_MOD = 302, PICK_DRIVER = 303, PICK_HACKPACK_FILES = 304, PICK_HACKPACK_TREE = 305;
+    private static final int PICK_SLY3_ARCHIVE = 306;
     static final int EVENT_PID = 1, EVENT_EXIT = 2, EVENT_CLOSING = 3;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final AtomicLong NEXT_CHILD = new AtomicLong(1);
@@ -49,6 +50,7 @@ public final class NativeBridge {
     private static volatile ImportState iso = new ImportState();
     private static volatile ImportState hackpack = new ImportState();
     private static volatile ImportState mod = new ImportState();
+    private static volatile ImportState sly3Archive = new ImportState();
     private static volatile ImportState driver = new ImportState();
 
     // This process's token: the process that started it watches the token's death (startChild).
@@ -114,7 +116,8 @@ public final class NativeBridge {
 
     static native void nativeInitialize(String files, String libraries);
     static native void nativeAttachPipes(int input, int output);
-    static native void nativeTouch(boolean active, float[] axes, boolean[] buttons);
+    // A negative context cancels touches immediately, including any unsampled panel tap.
+    static native void nativeTouch(boolean active, float[] axes, boolean[] buttons, int context);
     static native void nativeThermalStatus(int status);
     static native int nativeRunExtractor(String[] arguments);
     static native int nativeRunRuntime(String program, String[] arguments);
@@ -548,13 +551,20 @@ public final class NativeBridge {
         if (current instanceof GameActivity) ((GameActivity)current).prepareNativeShutdown();
         org.libsdl.app.SDLActivity.nativeResume();
     }
+    private static volatile int touchDeviceRevision;
+    // The UI thread owns device notifications. A queued SDL visibility request can predate a USB change.
+    static void touchDevicesChanged() { ++touchDeviceRevision; }
     public static void setTouchControlsVisible(boolean visible) {
         Activity current = activity;
         if (current instanceof GameActivity) {
-            UI.post(() -> ((GameActivity)current).setTouchControlsVisible(visible));
+            final int revision = touchDeviceRevision;
+            UI.post(() -> {
+                if (current == activity && revision == touchDeviceRevision)
+                    ((GameActivity)current).setTouchControlsVisible(visible);
+            });
         }
     }
-    /** TouchLayout.CONTEXT_*: gameplay, menu or cinematic. Sent only on change. */
+    /** TouchLayout.CONTEXT_* for gameplay, menus, films and interactive controls. Sent only on change. */
     public static void setTouchContext(int context) {
         Activity current = activity;
         if (current instanceof GameActivity) UI.post(() -> ((GameActivity)current).setTouchContext(context));
@@ -573,6 +583,27 @@ public final class NativeBridge {
                 current.startActivityForResult(pick, PICK_ISO);
             } catch (Exception error) { iso.error = "No document picker is available"; iso.pending = false; }
         });
+    }
+    /** Pick just the archive. The existing folder import still uses PICK_MOD. */
+    public static void selectSly3Archive() {
+        ImportState state = new ImportState();
+        state.pending = true;
+        sly3Archive = state;
+        Activity current = activity;
+        if (current == null) { state.error = "Android launcher is unavailable"; state.pending = false; return; }
+        UI.post(() -> {
+            try {
+                // Providers often advertise .sly3mod as an unknown type. Verify the name and archive separately.
+                current.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_SLY3_ARCHIVE);
+            } catch (Exception error) { state.error = "No document picker is available"; state.pending = false; }
+        });
+    }
+    public static String[] sly3ArchiveStatus() {
+        ImportState state = sly3Archive;
+        String[] result = state.fields();
+        if ("0".equals(result[0])) state.path = "";   // one completed handoff, even if the worker has just finished
+        return result;
     }
     public static void importMod() {
         mod = new ImportState(); mod.pending = true;
@@ -679,8 +710,9 @@ public final class NativeBridge {
     }
     static void selectionResult(int request, int result, Intent data) {
         if (request == PICK_HACKPACK_FILES || request == PICK_HACKPACK_TREE) { hackpackResult(request, result, data); return; }
-        if (request != PICK_ISO && request != PICK_MOD && request != PICK_DRIVER) return;
-        ImportState state = request == PICK_ISO ? iso : request == PICK_DRIVER ? driver : mod;
+        if (request != PICK_ISO && request != PICK_MOD && request != PICK_DRIVER && request != PICK_SLY3_ARCHIVE) return;
+        ImportState state = request == PICK_ISO ? iso : request == PICK_DRIVER ? driver :
+                            request == PICK_SLY3_ARCHIVE ? sly3Archive : mod;
         Activity current = activity;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null || current == null) {
             state.pending = false; return;
@@ -693,7 +725,29 @@ public final class NativeBridge {
         new Thread(() -> {
             File staging = null;
             try {
-                if (request == PICK_DRIVER) {
+                if (request == PICK_SLY3_ARCHIVE) {
+                    String name = "";
+                    long size = -1;
+                    try (Cursor cursor = current.getContentResolver().query(uri,
+                            new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            if (!cursor.isNull(0)) name = cursor.getString(0).toLowerCase(java.util.Locale.ROOT);
+                            if (!cursor.isNull(1)) size = cursor.getLong(1);
+                        }
+                    }
+                    if (!name.endsWith(".sly3mod") && !name.endsWith(".zip"))
+                        throw new IOException("Choose a .sly3mod or .zip mod package.");
+                    final long limit = 4L << 30;
+                    if (size > limit) throw new IOException("Selected content exceeds the import size limit");
+                    File cache = current.getCacheDir();
+                    long available = new StatFs(cache.getAbsolutePath()).getAvailableBytes() - (32L << 20);
+                    if (available <= 0 || size > available) throw new IOException("Not enough free storage to import selected content");
+                    staging = File.createTempFile("sly3-", name.endsWith(".zip") ? ".zip" : ".sly3mod", cache);
+                    // copyFile also checks bytes read when the provider omits or misreports the size.
+                    copyFile(current, uri, staging, state, size, Math.min(available, limit));
+                    state.path = staging.getAbsolutePath();
+                    staging = null;
+                } else if (request == PICK_DRIVER) {
                     File drivers = new File(current.getFilesDir(), "drivers");
                     if (!drivers.isDirectory() && !drivers.mkdirs()) throw new IOException("Cannot create the drivers folder");
                     staging = new File(drivers, "import-" + System.nanoTime() + ".zip");

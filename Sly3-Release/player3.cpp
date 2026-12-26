@@ -32,6 +32,7 @@ extern int g_iframeMain;
 #include "alo.h"
 #include "clock.h"
 #include "cm.h"
+#include "cplcy.h"
 #include "crv.h"
 #include "jt.h"
 #include "lo.h"
@@ -114,6 +115,8 @@ LO* PloFindSwChild(LO* ploCtx, OID oid);
 extern int g_iframeMain;   // (game.cpp)
 
 bool FGrappleCam3(const LO* plo);   // game/grapplecam3.cpp (Bentley's Grapple-Cam, class 0x56)
+bool FTurret(const LO* plo);        // turret.cpp
+int NDiverMode3(LO* plo);           // game/diver3.cpp (the swimmer, class 0x57)
 
 namespace sly3
 {
@@ -421,7 +424,9 @@ bool FActorCmdDone3(int id, LO* ploActor, int option)
         // A hit can end during a Grapple-Cam call. Penelope briefly reports
         // kind 0 before taking her first step. Keep the parallel idle (3960)
         // from starting its stationary clip over the active walk (3967).
-        if (option == 0 && ploActor->Cid() == CID_PENELOPE && FEscortWalkActive(pa)) return false;
+        // A routed 0x34 walk is a JOBACTORWALK and has no separate jump kind.
+        if (option == 0 && ploActor->Cid() == CID_PENELOPE &&
+            (FEscortWalkActive(pa) || PjobFind(pa, 0xC1))) return false;
         return ActorJumpKind(pa) == option;
     case 0x6A: return !FOutfitChanging3(ploActor);
     case 0x74: return FScriptedGrappleDone3(dynamic_cast<BENTLEY*>(pa), option != 0);
@@ -653,6 +658,10 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
     // (round 23: 3000, was 1500: 4262 [108] runs Sly 2670 from the elephant to 15070 (the reference's 204 vblanks at
     // 833 a second); the stall / 5 s nets below still place an actor that cannot get there)
     if (w.frame < g_iframeMain - 1 && d > 3000.0f && !fOnPath) return false;
+    // UpdateActorWatch recovers a blocked escort with her own jump. The
+    // jump can be off the floor for more than a second. Keep the overall
+    // walk limit, but do not place her in midair.
+    if (w.escort && pa->watch.fActive) w.floor = w.best = WALKSTAMP{};
     if (!pa->pxpFloor && w.floor.Expired(1) && w.frame >= g_iframeMain - 1)
     {
         w.frame = -10;
@@ -679,7 +688,7 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
         w.dBest = w.Remaining(q, d);
     }
     // Penelope can be called from 3000 units away at 510 units/s. Allow
-    // for acceleration and corners, retaining the one-second stall check.
+    // for acceleration and corners, including a recovery jump.
     else if (w.start.Expired(w.escort ? 8 : 5))
     {
         // (a walk still going after the time limit (the reference's walk-ins take 60..70 vblanks): an actor that creeps (c_intro's
@@ -694,7 +703,9 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
         w.dBest = w.Remaining(q, d);
         w.best = WALKSTAMP{};
     }
-    else if (w.best.Expired(1))
+    // The first one-second watch sample can still include the approach
+    // to the wall. Let the following sample detect the stopped escort.
+    else if (w.best.Expired(w.escort ? 2 : 1))
     {
         // (no progress for a second: an actor whose states take no stick here (e.g. Ep4 3636's walks 20,000 up, no
         // floor): the interim placement, as before)
@@ -976,13 +987,20 @@ bool FStartPlayer3(SW* psw, bool venicePlaytest)
 }
 
 // orig3 0x1A9260 (the player's camera kind, for Camera Options...): 0 the camera, 1 the binocucom (its window open on
-// the current player), 2 the grapple-cam, 3 a turret, 4 strafing, 5 swimming, 6 the harpoon. TODO(player): 2..6 with
-// their moves (none on the goal path so far)
+// the current player), 2 the grapple-cam, 3 a turret, 4 strafing, 5 swimming, 6 the harpoon.
 int NPlayerCamKind3(SW* psw)
 {
     LO* plo = psw ? PloPoCurrent(psw) : nullptr;
     if (plo && NBinocPanelState3(plo) >= 0) return 1;
     if (::FGrappleCam3(plo)) return 2;   // game/grapplecam3.cpp
+    if (::FTurret(plo)) return 3;
+    // The pause menu must edit the active follow zone, not a zone left on the stack by a cut.
+    if (plo && g_cm.ccpr > 0 && g_cm.acpr[0].pcplcy == &g_cmpolicies.cpfollow)
+    {
+        const auto* zone = static_cast<const ZONECM*>(g_cm.acpr[0].pv);
+        if (zone && zone->camk3 == 4) return 4;
+    }
+    if (plo && plo->pcls && FIsLoDerivedFrom(plo, 0x57)) return ::NDiverMode3(plo) ? 6 : 5;
     return 0;
 }
 

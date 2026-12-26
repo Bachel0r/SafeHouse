@@ -834,10 +834,15 @@ void InitWorldActors(SW* psw)
         }
 }
 
-// orig: 0x001440D0 (the players' start: the counters are the progress "<player>.hpCur" (+0xE00, the damage's) and
-// "mpCur" (+0x12FC, the gadgets' power), the player's name by vt slot 103 (0x18DE08 sly / 0x136CB0 bentley / 0x1B9B60
-// murray); at 0 health (a death: the job restarted at its checkpoint) or fReset: the health to the capacity (0x144188:
-// min(n, +0xDFC)) and the power to its maximum (0x1441C0: min(n, +0x1300 = 100)), +0x1308 = 0)
+// Sly 3 stores gadget power on the actor. Retries and debug refills must use
+// the same counter as gadget use and the HUD, including its per-actor maximum.
+static void RefillPlayerCounters(ACTOR* pa)
+{
+    if (int* hp = DmgCounterOf(pa)) *hp = DmgCapacityOf(pa);
+    SetActorPower(pa, pa->n1300);
+}
+
+// orig3 0x156768: restore both counters on death or an explicit reset.
 unsigned UOffsetInGameSave(const void* pv);   // (savedata.cpp: debug)
 void StartPlayerCounters(ACTOR* pa, bool fReset)
 {
@@ -845,19 +850,16 @@ void StartPlayerCounters(ACTOR* pa, bool fReset)
                     : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
     if (!psz) return;
     if (int32_t* pn = PnProgressSlot({psz, "hpCur"})) SetDmgCounter(pa, pn);
-    int32_t* pnMp = PnProgressSlot({psz, "mpCur"});
     int* pc = DmgCounterOf(pa);
     if (std::getenv("SLY2N_HITDEBUG"))
     {
-        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), pnMp ? *pnMp : -1);
+        std::printf("players' start: %s health %d / %d power %d", psz, pc ? *pc : -1, DmgCapacityOf(pa), NActorPower(pa));
         if (pc == &pa->dmg.cLocalHealth) std::printf(" (actor-local)\n");
         else std::printf(" (save +0x%X)\n", UOffsetInGameSave(pc));
     }
-    if (!pc || !(*pc == 0 || fReset)) return;
-    *pc = DmgCapacityOf(pa);                // 0x144188(capacity)
-    const int nMpMax = pa->n1300;           // orig 0x1440D0 reads the actor's actual maximum
-    if (pnMp) *pnMp = nMpMax;               // 0x1441C0(+0x1300)
-    if (std::getenv("SLY2N_HITDEBUG")) std::printf("players' start: %s refilled: health %d power %d\n", psz, *pc, pnMp ? *pnMp : -1);
+    if (!pc || (*pc != 0 && !fReset)) return;
+    RefillPlayerCounters(pa);
+    if (std::getenv("SLY2N_HITDEBUG")) std::printf("players' start: %s refilled: health %d power %d\n", psz, *pc, NActorPower(pa));
 }
 
 // Debug (F7, not in the original): full health and power for the three players.
@@ -870,8 +872,7 @@ void CheatRefillPlayers(SW* psw)
         const char* psz = FIsLoDerivedFrom(pa->palo, S3CID(0x35)) ? "sly" : FIsLoDerivedFrom(pa->palo, S3CID(0x37)) ? "bentley"
                         : FIsLoDerivedFrom(pa->palo, S3CID(0x36)) ? "murray" : nullptr;
         if (!psz) continue;
-        if (int* pc = DmgCounterOf(pa)) *pc = DmgCapacityOf(pa);
-        if (int32_t* pnMp = PnProgressSlot({psz, "mpCur"})) *pnMp = 100;
+        RefillPlayerCounters(pa);
     }
 }
 
@@ -2107,7 +2108,7 @@ void HandleActorMessage(ACTOR* pa, int msg, void* pv)
                 if (const ASEGCHN* pchn = PchnFindAseg(pasega->paseg, pa->palo, 1, true))
                     if (pchn->ptrkp) pchn->ptrkp->Eval(nullptr, &v, pmsg->t, pasega->svt);
             pa->vecVel = -glm::vec3(v);
-            SetAloVelocityTo(pa->palo, pa->matHeading * glm::vec3(v));
+            SetAloVelocityTo(pa->palo, pa->matHeading * glm::vec3(v) + VelJumpSupport(&pa->jump));   // (+0x438 / +0x440)
             break;
         }
         case 0x182: pa->f1044 = 1; break;   // (orig3 0x153738 -> 0x153EA0(p, 1); Sly 2's 0x161)

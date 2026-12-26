@@ -12,6 +12,11 @@
 #include "mod_vehicle_appearance.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
+#include "game/ship3.h"
+#include "mod_test_world.h"
+#include "runtime/crew.h"
+#include "step.h"
+#include "xfphys.h"
 #endif
 #include "vehicle_host.h"
 #include "po.h"
@@ -211,6 +216,156 @@ bool TracePose()
     static const bool enabled = std::getenv("SLY3_VEHICLE_POSE_TRACE") != nullptr;
     return enabled;
 }
+
+#ifdef SLY_RUNTIME_BEHAVIOR
+struct HelmDraw
+{
+    const SW* world = nullptr;
+    uint32_t serial = 0;
+    const ALO* player = nullptr;
+    const SLY* sly = nullptr;
+};
+HelmDraw s_helm;
+
+void RotateHelmJoint(XF* joint, float angle, const glm::vec3& axis)
+{
+    const auto parent = glm::mat3(joint->pxfRef->matWorld);
+    const auto rotate = glm::mat3_cast(glm::angleAxis(angle, axis));
+    const auto offset = joint->mat[3];
+    joint->mat = glm::mat4(glm::inverse(parent) * rotate * parent) * joint->mat;
+    joint->mat[3] = offset;
+}
+
+// Only the displayed bones and equipment need the character's individual
+// height offset. Leave the STEP root on the ship's native attachment.
+void PlaceHelmBones(ALO* part, ALO* actor, const glm::mat4& delta)
+{
+    for (const auto& xf : part->axf)
+    {
+        if (part == actor && (!xf->pxfRef || xf.get() == PxfPos(actor) ||
+            xf.get() == PxfRot(actor) || xf.get() == PxfObj(actor))) continue;
+        xf->matWorld = delta * xf->matWorld;
+    }
+    for (LO* child : part->aploChild)
+        if (auto* object = dynamic_cast<ALO*>(child)) PlaceHelmBones(object, actor, delta);
+}
+
+// The ship owns input at the helm. Run after STEP and the animation update,
+// before the draw snapshots, so wave roll and collision cannot displace the
+// rider from the moving wheel. The trial releases this attachment on deck.
+void UpdateTrialHelmsman(SW* world)
+{
+    s_helm = {};
+    if (!world || !FModTestWorld(world)) return;
+    auto* ship = PloPoCurrent(world);
+    float pos[3]{}, forward[3]{};
+    if (!FShip3(ship) || !GetShipHelm3(ship, pos, forward)) return;
+    ACTOR* skipper = PactorFromLo(PloShipOwner3(ship));
+    ALO* actor = skipper ? skipper->palo : nullptr;
+    ALO* wheel = actor ? actor->paloParent : nullptr;
+    if (!wheel || wheel->oid != 44234 || !PxfObj(wheel) || !FLoInParentChain(wheel, ship) ||
+        !actor->fInWorld || actor->fRemoved || !PxfObj(actor)) return;
+    s_helm = {world, world->serial, actor, PslyFromLo(actor)};
+    const auto frame = RigidBasis(PxfObj(wheel)->matWorld);
+    SetStepPos(skipper, glm::vec3(pos[0], pos[1], pos[2]));
+    SetAloRotation(actor, glm::mat3(frame));
+    SetAloVelocityTo(actor, VelAloPos(static_cast<ALO*>(ship)));
+    UpdateAloHierarchyWorlds(actor);
+    const auto base = RigidBasis(PxfObj(actor)->matWorld);
+    // Murray's authored 6428 already grips both handles. Bentley's root is
+    // at his seat. Sly needs room for the forward lean from clip 217.
+    auto offset = s_helm.sly ? glm::vec3(-35, 0, 24) :
+        actor->oid == slyforge::crew::bentley ? glm::vec3(52, 0, 39) : glm::vec3(3, 0, 68);
+    XF* pelvis = nullptr;
+    glm::mat4 pelvisRest(1);
+    if (s_helm.sly)
+        for (auto& xf : actor->axf)
+            if (xf->kind == 6 && xf->tag == 0x159 && xf->pxfRef)
+            {
+                pelvis = xf.get();
+                pelvisRest = pelvis->mat;
+                RotateHelmJoint(pelvis, glm::radians(-35.f), glm::vec3(base[1]));
+                UpdateXfWorlds(actor);
+                break;
+            }
+
+    // During the clip's approach the shoulders sit further aft. Shift
+    // the hips forward just enough to reach, keeping both boots planted.
+    if (s_helm.sly)
+        for (const auto& pair : actor->apair)
+        {
+            if (!pair.apxf[0] || !pair.apxf[1]) continue;
+            const int tag = pair.apxf[0]->tag;
+            if (tag != 0x24 && tag != 0x25) continue;
+            const auto shoulder = glm::transpose(glm::mat3(base)) * glm::vec3(pair.apxf[1]->matWorld[3] - base[3]);
+            const float across = (tag == 0x25 ? 36.f : -36.f) - shoulder.y;
+            const float height = 101.f - offset.z - shoulder.z;
+            const float reach = pair.sUpper + pair.sLower - .5f;
+            const float along = std::sqrt(std::max(0.f, reach * reach - across * across - height * height));
+            offset.x = std::max(offset.x, std::min(-7.f, 63.f - shoulder.x - along));
+        }
+
+    struct LimbPose
+    {
+        XF* position;
+        ALOPAIR* limb;
+        glm::mat4 target, upper, lower;
+        float weight;
+    };
+    std::array<LimbPose, 4> saved{};
+    size_t count = 0;
+    for (auto& pair : actor->apair)
+    {
+        auto* target = pair.apxf[0];
+        auto* upper = pair.apxf[1];
+        auto* lower = pair.apxf[2];
+        if (!target || !target->pxfRef || !upper || !lower || !pair.apxf[3] ||
+            !(pair.sUpper > .2f && pair.sLower > .2f) || count == saved.size()) continue;
+        const int tag = target->tag;
+        const bool foot = tag == 0x2a || tag == 0x2b;
+        if (!(tag == 0x24 || tag == 0x25 || (foot && s_helm.sly))) continue;
+        const float side = (tag == 0x25 || tag == 0x2b) ? 1.f : -1.f;
+        // Mesh 7667 in marker 44234 space. Rim radius 45 cm, hub height
+        // 74 cm, near face at x=63 cm. Feet use the ankle, arms the palm.
+        const auto contact = foot ? glm::vec3(-11 + side * 7, side * 18, 1) :
+            s_helm.sly ? glm::vec3(63, side * 36, 101) : glm::vec3(61, side * 33, 104);
+        const auto desired = glm::vec3(base * glm::vec4(contact - offset, 1));
+        const auto current = glm::vec3(target->matWorld * glm::vec4(foot ? glm::vec3(0) : pair.vecA0, 1));
+        auto* position = target;
+        while (position->pxfRef && position->kind != 1) position = position->pxfRef;
+        if (!position->pxfRef || position->tag != target->tag) position = target;
+        saved[count++] = {position, &pair, position->mat, upper->mat, lower->mat, pair.gWeight};
+        position->mat[3] += glm::vec4(glm::inverse(glm::mat3(position->pxfRef->matWorld)) * (desired - current), 0);
+        UpdateXfWorlds(actor);
+        SolveAloPair(actor, &pair);
+        UpdateXfWorlds(actor);
+        const auto tip = glm::vec3(pair.apxf[3]->matWorld * glm::vec4(pair.vecB0, 1));
+        if (TracePose() && !foot)
+            std::printf("helm grip actor=%d hand=%d gap=%.2f cm\n", actor->oid, tag, glm::distance(tip, desired));
+        if (!upper->pxfRef || !s_helm.sly) continue;
+        // Turn about the solved chain so knees point forward and elbows
+        // bend outward and down, preserving the palm or ankle contact.
+        const auto axis = glm::normalize(tip - glm::vec3(upper->matWorld[3]));
+        const auto pole = glm::mat3(base) * (foot ? glm::vec3(1, .17f * side, 0) : glm::vec3(0, .45f * side, -1));
+        const auto bend = glm::vec3(lower->matWorld[3] - upper->matWorld[3]);
+        const float angle = std::atan2(glm::dot(axis, glm::cross(bend, pole)),
+            glm::dot(bend, pole) - glm::dot(bend, axis) * glm::dot(pole, axis));
+        if (std::isfinite(angle)) RotateHelmJoint(upper, angle, axis);
+    }
+    UpdateAloHierarchyWorlds(actor);
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto& item = saved[i];
+        item.position->mat = item.target;
+        item.limb->apxf[1]->mat = item.upper;
+        item.limb->apxf[2]->mat = item.lower;
+        item.limb->gWeight = item.weight;
+    }
+    if (pelvis) pelvis->mat = pelvisRest;
+    PlaceHelmBones(actor, actor, glm::translate(frame, offset) * glm::inverse(base));
+}
+#endif
+
 
 struct PoseTransition
 {
@@ -653,6 +808,9 @@ bool FModVehicleEntering(const SW* world, const LO* vehicle)
 
 void UpdateModVehicleDriver(SW* world)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    UpdateTrialHelmsman(world);
+#endif
     if (s_pose.returning)
     {
         if (world && s_pose.Matches(world, PloPoCurrent(world)) && s_pose.player->fInWorld)
@@ -818,6 +976,13 @@ void StopModVehicleDriver(SW* world)
 
 int NModVehicleDriverDrawOverride(const ALO* actor)
 {
+#ifdef SLY_RUNTIME_BEHAVIOR
+    if (s_helm.player && s_helm.world == g_psw && s_helm.serial == g_psw->serial)
+    {
+        if (actor == s_helm.player) return 1;
+        if (IsSlyCanePart(actor, s_helm.sly)) return 0;
+    }
+#endif
     if (s_reach.playing && s_reach.hidden.contains(actor)) return 0;
     if (!s_driver.placed) return -1;
     if (s_driver.hidden.contains(actor)) return 0;

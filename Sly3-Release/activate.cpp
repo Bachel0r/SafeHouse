@@ -2,6 +2,7 @@
 #include "pickup.h"
 #include "game/sly3.h"
 #include "actor.h"
+#include "gang.h"
 #include "damage.h"
 #include "breakable.h"
 #include "step.h"
@@ -117,6 +118,8 @@ void OnRemove(LO* plo)
         std::fprintf(stderr, "out of world %d t %.3f:\n", plo->oid, g_clock.t);
         backtrace_symbols_fd(apv, backtrace(apv, 24), 2);
     }
+    // A removed Murray no longer gets UpdateMurray to end his guard freeze.
+    if (MURRAY* pm = PmurrayFromLo(plo); pm && pm->fTimeLock) SetMurrayTimeLock(pm, false);
     plo->fInWorld = false;
     if (plo->grf & (1ull << 59)) RemoveSafeGroundReferences(plo, nullptr);  // 0x1A5848 -> 0x1A00D0
     OnLoRemovePhys(plo);  // the ALO's 0x1F2D48 physics part (physworld.cpp)

@@ -399,9 +399,15 @@ SCENARIOS = {
 }
 
 
+# Keep each original recording as a control. Only the waits before the cycling hooks differ.
+for chapter in ("gauntlet-ninth", "gauntlet-tenth"):
+    SCENARIOS[chapter + "-hooks"] = SCENARIOS[chapter]
+
+
 if __name__ == "__main__":
     replay["run"](HERE, SCENARIOS, verify, __doc__, save_scenarios={"gauntlet-sixth", "gauntlet-eighth"},
                   usa_scenarios={"gauntlet-seventh", "gauntlet-ninth", "gauntlet-tenth", "gauntlet-exit",
+                                 "gauntlet-ninth-hooks", "gauntlet-tenth-hooks",
                                  "vault-delivery", "vault-first", "vault-return", "vault-revisit", "vault-keys",
                                  "vault-exit", "boss", "credits"},
                   route_aliases={"credits": "boss"},

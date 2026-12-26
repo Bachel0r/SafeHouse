@@ -307,6 +307,36 @@ void programs(const World& w, const std::string& sample) {
         write(w.archive, json([&](auto& m) { m["regions"] = regions; }));
         check(guest::reviewArchive(w.archive, w.mods, region)->runsHere == runs, "regions of " + region);
     }
+
+    // Both editions edit the same logical file. One approval covers every
+    // byte, including the edition that is not selected in the launcher.
+    const std::string path = "Worlds/demo/World/000 Level/Objects.bin";
+    auto regional = unzip(json([&](auto& m) {
+        m["regions"] = {"Europe","USA"};
+        m["permissions"].push_back("level.patch");
+        for (const std::string region : {"Europe","USA"}) {
+            nlohmann::json part = {{"record",3},{"format",3},{"index","Worlds/demo/demo.world.json"},
+                {"fnv64",region=="Europe" ? "0123456789abcdef" : "fedcba9876543210"},{"path",path}};
+            m["levelParts"][region] = nlohmann::json::array({part});
+        }
+    }));
+    regional.push_back({"files/Regional/Europe/" + path,std::string(2,0)});
+    review("missing regional part", zipOf(regional));
+    regional.push_back({"files/Regional/USA/" + path,std::string(3,0)});
+    write(w.archive,zipOf(regional));
+    r = guest::reviewArchive(w.archive,w.mods,"Europe");
+    check(r->runsHere && r->levels == std::vector<std::string>{"demo (Europe)","demo (USA)"}, "regional level labels");
+    guest::approve(w.mods,*r);
+    for (const auto* region : {"Europe","USA"}) {
+        const auto info = guest::reviewInstalled(w.mods,id,region);
+        const auto flags = guest::list(w.mods,region).at(id);
+        check(info->digest == r->digest && info->runsHere && flags.approved && flags.runs, "shared regional approval");
+    }
+    check(!guest::reviewInstalled(w.mods,id,"Korea")->runsHere && !guest::list(w.mods,"Korea").at(id).approved,
+          "regional level package on another disc");
+    write(w.mods/"Packages"/id/"files/Regional/USA"/path,std::string(4,0));
+    check(!guest::list(w.mods,"Europe").at(id).approved, "changed USA bytes invalidate the European approval");
+
     check(read(w.root / "save.dat") == "save" && read(w.mods / "loose.txt") == "loose"
           && read(w.mods / "Packages/good/files/Worlds/a.txt") == "data", "other files changed");
 }

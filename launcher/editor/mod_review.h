@@ -74,12 +74,24 @@ public:
         }
         const auto& mod = *m_review;
         const bool fits = mod.runsHere;
-        beginCard("mod-review", {0, -(controlHeight() + px(12))}, 14, true);
+        const char* allow = mod.staged.empty() ? tr("Allow and turn on") : tr("Install and turn on");
+        const float width = ImGui::GetContentRegionAvail().x;
+        const float buttons = measure(fonts().body, tr("Cancel")).x + measure(fonts().tab, allow).x + 4 * px(20) + px(8);
+#ifdef CANE_MOBILE_GUEST
+        const bool stacked = buttons > width;
+#else
+        constexpr bool stacked = false;
+#endif
+        const float footer = controlHeight() + px(12) + (stacked ? controlHeight() + ImGui::GetStyle().ItemSpacing.y : 0);
+        beginCard("mod-review", {0, -footer}, 14, true);
         textWrapped(mod.name.c_str(), fonts().heading, color::text);
         std::string line = std::string(tr("Version")) + " " + mod.version;
         if (!mod.author.empty()) line += " · " + mod.author;
         for (const auto& region : mod.regions) line += " · " + (region == "Europe" ? std::string("Europe (PAL)") : region);
         caption(line.c_str(), color::text2);
+#ifdef CANE_MOBILE_GUEST
+        caption(mod.id.c_str(), color::text2);
+#endif
         if (!mod.description.empty()) {
             gap(4);
             textWrapped(mod.description.c_str(), fonts().body, color::text);
@@ -99,6 +111,13 @@ public:
                                                               [&](const auto& a) { return modAbilityCovers(a, permission); }))
                 bullet(permission.c_str());
         if (!mod.levels.empty()) caption((std::string(tr("Changed levels")) + ": " + joined(mod.levels)).c_str(), color::text2);
+        for (const auto& [edition, records] : mod.atmospheres) {
+            std::string label = edition == "Europe" ? "Europe (PAL)" : edition;
+            label += " · ";
+            if (records.empty()) label += tr("No lighting changes");
+            else label += std::string(tr("Lighting and environment")) + " · " + joined(records);
+            textWrapped(label.c_str(), fonts().body, color::text2);
+        }
         if (!mod.needs.empty()) {
             std::vector<std::string> needs;
             for (const auto& [id, version] : mod.needs) needs.push_back(version.empty() ? id : id + " " + version);
@@ -111,14 +130,12 @@ public:
 
         std::shared_ptr<modguest::Review> allowed;
         const bool back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
-        const char* allow = mod.staged.empty() ? tr("Allow and turn on") : tr("Install and turn on");
-        const float width = ImGui::GetContentRegionAvail().x;
-        const float buttons = measure(fonts().body, tr("Cancel")).x + measure(fonts().tab, allow).x + 4 * px(20) + px(8);
+        const ImVec2 action{stacked ? width : 0.f, controlHeight()};
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, width - buttons));
-        const bool cancel = button(tr("Cancel"), Tone::Secondary) || back || !open;
-        ImGui::SameLine(0, px(8));
+        const bool cancel = button(tr("Cancel"), Tone::Secondary, action) || back || !open;
+        if (!stacked) ImGui::SameLine(0, px(8));
         ImGui::BeginDisabled(!fits);
-        if (button(allow, Tone::Primary)) allowed = m_review;
+        if (button(allow, Tone::Primary, action) && !cancel) allowed = m_review;
         ImGui::EndDisabled();
         if (cancel || allowed) {
             ImGui::CloseCurrentPopup();
