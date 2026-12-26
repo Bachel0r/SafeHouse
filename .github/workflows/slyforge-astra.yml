@@ -2,7 +2,7 @@ name: SlyForge Astra Jetpack
 on:
   workflow_dispatch:
   push:
-    branches: [feature/slyforge-astra-studio]
+    branches: [main, feature/slyforge-astra-studio]
     paths:
       - '.github/workflows/slyforge-astra.yml'
       - 'downloads/slyforge-sdk/samples/astra-jetpack-pro/**'
@@ -44,10 +44,15 @@ jobs:
           wasm-ld-18 --no-entry --export=sly_mod_init --export=sly_mod_update --export=sly_mod_shutdown --export-memory --max-memory=16777216 --initial-memory=262144 -z stack-size=131072 --strip-all main.o --start-lib memory.o --end-lib -o dist/main.wasm
       - name: Check both exhausts, animation and idle transitions
         run: node "$SDK/tests/astra-flight.mjs" dist/main.wasm "$PROJECT"
+      - name: Rebuild the PAL and USA package and compare every byte
+        run: |
+          python3 "$SDK/tests/astra-package.py" "$PROJECT" dist/main.wasm dist/astra-jetpack-pro.sly3mod
+          cmp "$PROJECT/dist/astra-jetpack-pro.sly3mod" dist/astra-jetpack-pro.sly3mod
+          cp "$PROJECT/Astra Jetpack Pro.slyn" dist/
       - name: Record the build and checksums
         run: |
           echo "$GITHUB_SHA" > dist/commit.txt
-          (cd dist && sha256sum main.wasm > SHA256SUMS)
+          (cd dist && sha256sum main.wasm astra-jetpack-pro.sly3mod 'Astra Jetpack Pro.slyn' > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Astra-Jetpack-Pro
