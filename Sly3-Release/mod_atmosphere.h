@@ -28,6 +28,13 @@ struct FogCone {
     float cosHalfAngle;
 };
 
+// Both translation units are linked into the desktop game. The editor uses
+// an OpenGL context of its own. Its shader creation, state and GPU resources
+// must have different symbols from the game's Vulkan-aware implementation.
+#ifdef SLY3_ATMOSPHERE_EDITOR
+namespace editor_atmosphere {
+#endif
+
 namespace atmosphere_detail {
 
 inline constexpr char vertex[] = R"GLSL(#version 330 core
@@ -563,6 +570,13 @@ void main() {
 }
 )GLSL";
 
+inline bool backendReady(bool vulkan) {
+    if (!glBindSampler || !glBlitFramebuffer) return false;
+    // The Vulkan adapter uses non-indexed blend state and a texture array.
+    // Keep the original material on GL contexts missing indexed operations.
+    return vulkan || (glIsEnabledi && glGetBooleani_v && glColorMaski && glEnablei && glDisablei && glTexImage3D);
+}
+
 // Keep the host renderer's state cache valid. Only units 0..5, attachment 0
 // and the following rasterization states are touched by this pass.
 struct ScopedState {
@@ -862,7 +876,7 @@ inline void DrawAtmosphere(const Atmosphere& env, const CAMERA& cam, float secon
         if (!vulkan) return;
     }
 #endif
-    if (!g_gl.FboScene() || !glBindSampler || !glBlitFramebuffer || cam.sNear <= 0.0f) return;
+    if (!g_gl.FboScene() || !atmosphere_detail::backendReady(vulkan) || cam.sNear <= 0.0f) return;
     const int w = g_gl.renderWidth, h = g_gl.renderHeight;
     if (w <= 0 || h <= 0) return;
     const bool clouds = env.clouds && env.cloudDensity > 0 && env.cloudCover > 0;
@@ -986,4 +1000,7 @@ inline void DrawAtmosphere(const Atmosphere& env, const CAMERA& cam, float secon
     glUniform1i(loc("uVolumePass"), 0);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
+#ifdef SLY3_ATMOSPHERE_EDITOR
+} // namespace editor_atmosphere
+#endif
 } // namespace slyforge

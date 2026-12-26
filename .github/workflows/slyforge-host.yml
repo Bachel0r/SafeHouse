@@ -5,6 +5,8 @@ on:
     branches: [main, feature/slyforge-astra-studio]
     paths:
       - '.github/workflows/slyforge-host.yml'
+      - '.github/workflows/slyforge-studio-full.yml'
+      - 'scripts/slyforge-full/**'
       - 'CMakeLists.txt'
       - 'scripts/ffmpeg-minimal.sh'
       - '.gitmodules'
@@ -197,6 +199,22 @@ jobs:
           cmake --build build/host --parallel 3 --target SlyForgeWorldEditor mod-packages-tests
           if ($LASTEXITCODE) { throw 'SDK module or package check build failed' }
           & $env:HOST_CCACHE --show-stats
+
+      - name: Check that the game and built-in level editor own separate atmosphere resources
+        shell: pwsh
+        run: |
+          # An inline definition collision once made Vulkan use the editor's
+          # OpenGL-only pass. Check the linked executable before staging.
+          $symbols = & "$env:CANE_MINGW_ROOT/bin/llvm-nm.exe" --defined-only --demangle build/host/WorldEditor/Sly3-Release.exe
+          if ($LASTEXITCODE) { throw 'Cannot inspect host symbols' }
+          $buffers = @()
+          foreach ($scope in 'slyforge::', 'slyforge::editor_atmosphere::') {
+            $cache = [regex]::Escape($scope + 'atmosphere_detail::gpu')
+            $hits = @($symbols -match "^[0-9a-fA-F]+\s+\S\s+${cache}$")
+            if ($hits.Count -ne 1) { throw "Expected an independent GPU cache for $scope" }
+            $buffers += ($hits[0] -split '\s+')[0]
+          }
+          if ($buffers[0] -eq $buffers[1]) { throw 'The renderer and editor share atmosphere state' }
 
       - name: Assemble and check the isolated runtime, launcher and editor ABI
         shell: python

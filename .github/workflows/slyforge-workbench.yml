@@ -6,6 +6,9 @@ on:
     branches: [main, feature/slyforge-astra-studio]
     paths:
       - .github/workflows/slyforge-workbench.yml
+      - .github/workflows/slyforge-studio-full.yml
+      - scripts/slyforge-full/**
+      - Sly3-Release/mod_atmosphere*.h
       - scripts/slyforge/**
       - tools/SlyForgeSDK/native/SlySdk.Native/**
       - tools/SlyForgeSDK/native/SafeHouseBridge/**

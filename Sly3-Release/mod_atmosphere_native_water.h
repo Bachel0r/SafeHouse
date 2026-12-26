@@ -263,8 +263,7 @@ struct Pass {
 
     // Preserve the original material if the current backend cannot composite.
     static bool supported(const CAMERA& cam) {
-        if (g_fMultiviewPass || cam.sEyeShift3 != 0 || cam.sNear <= 0 ||
-            !glBindSampler || !glBlitFramebuffer || !g_gl.FboScene()) return false;
+        if (g_fMultiviewPass || cam.sEyeShift3 != 0 || cam.sNear <= 0 || !g_gl.FboScene()) return false;
         bool vulkan = false;
         if (cane::gl::ActiveBackend()) {
 #ifdef CANE_VULKAN
@@ -272,6 +271,7 @@ struct Pass {
 #endif
             if (!vulkan) return false;
         }
+        if (!atmosphere_detail::backendReady(vulkan)) return false;
         auto& gpu = atmosphere_detail::gpu;
         if (gpu.failed || g_gl.renderWidth <= 0 || g_gl.renderHeight <= 0) return false;
         if (gpu.program && gpu.width == g_gl.renderWidth && gpu.height == g_gl.renderHeight) return true;

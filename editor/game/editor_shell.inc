@@ -3651,7 +3651,7 @@ int CEditor::Run(std::string* sdkError)
     const EditorCleanup graphics{[&] {
         StopPreview();
 #if EDGAME_SLY3
-        if (graphicsReady) slyforge::ReleaseAtmosphere();
+        if (graphicsReady) slyforge::editor_atmosphere::ReleaseAtmosphere();
 #endif
         if (uiOpenGL) ImGui_ImplOpenGL3_Shutdown();
         if (uiGlfw) ImGui_ImplGlfw_Shutdown();
@@ -4272,7 +4272,7 @@ int CEditor::Run(std::string* sdkError)
                     lastFogCones=count;
                 }
             }
-            slyforge::DrawAtmosphere(m_atmosphere,viewCamera,float(environmentSeconds),cones.data(),count);
+            slyforge::editor_atmosphere::DrawAtmosphere(m_atmosphere,viewCamera,float(environmentSeconds),cones.data(),count);
         }
 #endif
         g_gl.Present();
