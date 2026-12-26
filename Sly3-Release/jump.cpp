@@ -401,6 +401,52 @@ void SelectDirectionalJumpAnimation(JUMP* pj)
             pa->psma != nullptr);
 }
 
+namespace
+{
+using HoverPhase = BENTLEY::HoverPhase;
+
+void StopHoverSound3(BENTLEY& b)
+{
+    if (!b.sndHover3) return;
+    b.sndHover3->Stop(0.1f);
+    b.sndHover3 = CSndRef();
+}
+
+// orig3 0x1B7D10: boosts one and three use the side nozzles, two and three the centre.
+// Keep the two hover phases inside the port's post-boost jump state (3).
+void SetHover3(BENTLEY& b, HoverPhase phase)
+{
+    if (b.hover == phase) return;
+    if (b.hover == HoverPhase::Held && g_psw)
+        for (LO* flame : b.aploHover3)
+            if (flame && flame->fInWorld) RemoveLo(g_psw, flame);
+    b.hover = phase;
+    if (phase == HoverPhase::Off) return;
+    b.jump.t20 = g_clock.t;
+    if (phase == HoverPhase::Released)
+    {
+        StopHoverSound3(b);  // orig3 0x1B827C: only states 2, 3 and 4 play the loop.
+        return;
+    }
+    const int boost = b.jump.n28Sly3;
+    if (g_psw)
+        for (int i = 0; i < 3; ++i)
+        {
+            const bool active = i < 2 ? boost == 1 || boost == 3 : boost >= 2;
+            if (LO* flame = b.aploHover3[i]; active && flame && !flame->fInWorld) AddLo(g_psw, flame);
+        }
+}
+
+// orig3 0x1B954C: check Cross 0.35 s after the 0.15 s boost and continuously while hovering.
+void UpdateHover3(BENTLEY& b)
+{
+    if (b.hover == HoverPhase::Released) return;
+    if (b.hover == HoverPhase::Off && g_clock.t - b.jump.t20 <= 0.35f) return;
+    const bool held = sly2actions::Held(PpadctlOf(&b), sly2actions::Action::DoubleJump, BTN_CROSS);
+    SetHover3(b, held ? HoverPhase::Held : HoverPhase::Released);
+}
+}
+
 // orig: 0x00195FB8 (the animation state n with its object; the old state left, the segment applied)
 void SetJumpAnimState(JUMP* pj, int n, LO* plo)
 {
@@ -408,6 +454,8 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     ALO* palo = pa->palo;
     const int old = pj->state;
     if (n == old) return;
+    BENTLEY* bentley = dynamic_cast<BENTLEY*>(pa);
+    if (bentley) SetHover3(*bentley, HoverPhase::Off);
     switch (old)
     {
     case 21:
@@ -460,7 +508,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     ASEGA* pasegaCur = pa->pasega;  // s1
     ASEG* paseg = nullptr;          // s0
-    bool fOutfitClip = false;
+    bool fFixedClip = false;
     pj->state = n;
     pj->ploC = plo;
     int grfapl = 1;
@@ -481,7 +529,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         {
             // PAL 0x1B7EC0 and 0x1B7ED4 select different clips for the same arc.
             paseg = k == c_jkOutfitChange3 ? PasegOutfitChange3(palo) : PasegOutfitJump3(palo);
-            fOutfitClip = paseg != nullptr;
+            fFixedClip = paseg != nullptr;
         }
         if (paseg) break;
         paseg = pj->apasegJump[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
@@ -490,6 +538,12 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
     }
     case 2: case 3:
         if (pj->kind == 14) paseg = pj->pasegLand15C;
+        else if (bentley && pj->n28Sly3 >= 1 && pj->n28Sly3 <= 3)
+        {
+            // orig3 0x1B7CB0: each of Bentley's boosts has its own clip, kept whatever the stick's direction
+            paseg = PPartAseg(palo, FN3_TAG | (0x404u + 4u * pj->n28Sly3));
+            fFixedClip = paseg != nullptr;
+        }
         if (!paseg)
         {
             paseg = pj->apasegFall[pj->n8 >= 0 && pj->n8 < 5 ? pj->n8 : 0];
@@ -637,9 +691,22 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
         WarnOnce("the jump's state " + std::to_string(n));
         break;
     }
-    // The dedicated outfit clip takes precedence over directional jump poses.
-    if (pj->state == 2 || pj->state == 0) pj->f30 = fOutfitClip;
+    // Outfits and Bentley's boost clips take precedence over directional jump poses.
+    if (pj->state == 2 || pj->state == 0) pj->f30 = fFixedClip;
     else if (pj->state == 0x12) RecalcSwOxfFilterForObject(pa->palo);  // 0x134320 (the pair with Murray: 0x220498)
+    if (bentley)
+    {
+        if (n != 2 && n != 3) StopHoverSound3(*bentley);
+        else if (!bentley->sndHover3)
+        {
+            CSnd* sound = PsndNewPlain(0x53);
+            sound->SetSource(palo);
+            sound->SetFalloff(2000.0f, 3000.0f);
+            sound->SetVolume(1.0f);
+            sound->SetPitch(-0.2f);
+            bentley->sndHover3 = CSndRef(sound);
+        }
+    }
     if (pj->state == -1) return;
     if (!pasegaCur || pasegaCur->paseg != paseg)
     {
@@ -920,6 +987,7 @@ void UpdateJumpTransitions(JUMP* pj)
             }
             if (!FPcCarm(pa->palo) && FJumpGrabLedge(pj)) break;  // 0x199D48: a ledge (state 17) (PC: not Carmelita)
             if (FActorStuckOnContacts(pa, pj->t20, &pa->t131C)) RecoverActor(pa);  // 0x19A098 -> 0x19F590(pa, 0)
+            else if (BENTLEY* b = dynamic_cast<BENTLEY*>(pa); b && pj->state == 3) UpdateHover3(*b);
             break;
         case 17:
         {
@@ -1242,6 +1310,11 @@ void UpdateJumpMotion(JUMP* pj)
     if (pj->state != 5)
     {
         const float vz = VelActor(pa).z;
+        // orig3 0x1B8D9C: slow the descent while hovering and for 0.2 s after release.
+        if (st == 3 && vz < 0.0f)
+            if (BENTLEY* b = dynamic_cast<BENTLEY*>(pa); b &&
+                (b->hover == HoverPhase::Held || (b->hover == HoverPhase::Released && g_clock.t - pj->t20 < 0.2f)))
+                w1.z += (500.0f - vz) * 1.5f;
         const float lz = F32(0xC43B8000);  // -750
         if (vz < lz) w1 += glm::vec3(0, 0, 1) * (F32(0xC0000000) * (vz - lz));
     }

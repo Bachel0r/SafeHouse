@@ -326,7 +326,7 @@ void EnsureSplitViewFb(SPLITVIEWFB& f, int dx, int dy, int msaa)
 // rendered into the card's own target and copied into the card's model box after the page is drawn (splitscreen3.cpp
 // DrawSelect leaves it for the model)
 SPLITVIEWFB s_ahackcardfb[split3::kMaxSeats];
-void RenderInset3(const SCENE& scene, const RENDEROPTS& opts, const CMINSET3& view)
+void RenderInset3(const SCENE& scene, const RENDEROPTS& opts, const CMINSET3& view, int index)
 {
     const DISPLAY display = g_display;
     const int w = g_gl.renderWidth, h = g_gl.renderHeight;
@@ -337,7 +337,12 @@ void RenderInset3(const SCENE& scene, const RENDEROPTS& opts, const CMINSET3& vi
     if (dx <= 0 || dy <= 0) return;
     const GLuint target = g_gl.FboScene();
     const GLuint fbo = g_gl.fbo, fbc = g_gl.fbc, rbo = g_gl.rbo, msaa = g_gl.fboMsaa;
-    SPLITVIEWFB& fb = s_asplitfb[1];
+    // Keep each camera's target at its own size when one monitor is expanded.
+    SPLITVIEWFB& fb = s_asplitfb[index + 1];
+    if (static const bool trace = std::getenv("SLY3_INSETPRINT") != nullptr; trace)
+        std::printf("inset3: %d rect %d %d %d %d pos %.1f %.1f %.1f fov %.3f pixels %d %d %d %d\n",
+                    index, view.left, view.top, view.right, view.bottom,
+                    view.camera.pos.x, view.camera.pos.y, view.camera.pos.z, view.camera.fovY, left, bottom, dx, dy);
     EnsureSplitViewFb(fb, dx, dy, msaa ? std::max(display.msaaSamples, 2) : 0);
     g_gl.fbo = fb.fbo, g_gl.fbc = fb.fbc, g_gl.rbo = fb.rbo, g_gl.fboMsaa = fb.fboMsaa;
     g_gl.renderWidth = g_display.renderWidth = dx;
@@ -1534,11 +1539,12 @@ int RunGame(const GAMEOPTS& go)
         // Scripted insets also keep distant objects active. In Hall B the
         // remote crew advances the mission when each swing makes contact.
         CMINSET3 insetView;
-        if (!split3::FActive() && g_actview.cExtra < 3 && FGetCmInset3(&insetView))
-        {
-            g_actview.aposExtra[g_actview.cExtra++] = insetView.camera.pos;
-            g_actview.grfExtra |= insetView.camera.grfChannels;
-        }
+        if (!split3::FActive())
+            for (int i = 0; g_actview.cExtra < 3 && FGetCmInset3(&insetView, i); ++i)
+            {
+                g_actview.aposExtra[g_actview.cExtra++] = insetView.camera.pos;
+                g_actview.grfExtra |= insetView.camera.grfChannels;
+            }
         // (--camera-ram: the picture's camera is the reference's, so is the activation's viewpoint (CM +0x90 / +0x14 of
         // that RAM); else the objects the reference camera activates are missing from the native picture)
         // Only for the last frames of the run (SLY2N_CAMRAMACT=N, default 60; -1 = every frame): from the start, the
@@ -3032,11 +3038,12 @@ int RunGame(const GAMEOPTS& go)
                         slyforge::DrawAtmosphere(studioAtmosphere, cam, g_clock.t);
 #endif
                     CMINSET3 view;
-                    if (!split3::FActive() && FGetCmInset3(&view))
-                    {
-                        RenderInset3(scene, opts, view);
-                        SetPeCameraOf(cam);
-                    }
+                    if (!split3::FActive())
+                        for (int i = 0; i + 1 < split3::kMaxSeats && FGetCmInset3(&view, i); ++i)
+                        {
+                            RenderInset3(scene, opts, view, i);
+                            SetPeCameraOf(cam);
+                        }
                 }
                 g_gl.BeginNativeUi(true);   // (upscaling, gl.h: the scene scaled up; the rest at the picture's size)
                 const double tHud = s_fFpsLog ? now() : 0.0;

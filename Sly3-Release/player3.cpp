@@ -421,7 +421,9 @@ bool FActorCmdDone3(int id, LO* ploActor, int option)
         // A hit can end during a Grapple-Cam call. Penelope briefly reports
         // kind 0 before taking her first step. Keep the parallel idle (3960)
         // from starting its stationary clip over the active walk (3967).
-        if (option == 0 && ploActor->Cid() == CID_PENELOPE && FEscortWalkActive(pa)) return false;
+        // A routed 0x34 walk is a JOBACTORWALK and has no separate jump kind.
+        if (option == 0 && ploActor->Cid() == CID_PENELOPE &&
+            (FEscortWalkActive(pa) || PjobFind(pa, 0xC1))) return false;
         return ActorJumpKind(pa) == option;
     case 0x6A: return !FOutfitChanging3(ploActor);
     case 0x74: return FScriptedGrappleDone3(dynamic_cast<BENTLEY*>(pa), option != 0);
@@ -653,6 +655,10 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
     // (round 23: 3000, was 1500: 4262 [108] runs Sly 2670 from the elephant to 15070 (the reference's 204 vblanks at
     // 833 a second); the stall / 5 s nets below still place an actor that cannot get there)
     if (w.frame < g_iframeMain - 1 && d > 3000.0f && !fOnPath) return false;
+    // UpdateActorWatch recovers a blocked escort with her own jump. The
+    // jump can be off the floor for more than a second. Keep the overall
+    // walk limit, but do not place her in midair.
+    if (w.escort && pa->watch.fActive) w.floor = w.best = WALKSTAMP{};
     if (!pa->pxpFloor && w.floor.Expired(1) && w.frame >= g_iframeMain - 1)
     {
         w.frame = -10;
@@ -679,7 +685,7 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
         w.dBest = w.Remaining(q, d);
     }
     // Penelope can be called from 3000 units away at 510 units/s. Allow
-    // for acceleration and corners, retaining the one-second stall check.
+    // for acceleration and corners, including a recovery jump.
     else if (w.start.Expired(w.escort ? 8 : 5))
     {
         // (a walk still going after the time limit (the reference's walk-ins take 60..70 vblanks): an actor that creeps (c_intro's
@@ -694,7 +700,9 @@ bool ActorWalkToward3(LO* ploActor, const float pos[3], float gSpeed, bool fR1)
         w.dBest = w.Remaining(q, d);
         w.best = WALKSTAMP{};
     }
-    else if (w.best.Expired(1))
+    // The first one-second watch sample can still include the approach
+    // to the wall. Let the following sample detect the stopped escort.
+    else if (w.best.Expired(w.escort ? 2 : 1))
     {
         // (no progress for a second: an actor whose states take no stick here (e.g. Ep4 3636's walks 20,000 up, no
         // floor): the interim placement, as before)

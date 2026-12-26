@@ -209,7 +209,7 @@ int CCheatCodes() { return CCHEAT; }
 CHEATDESC CheatCodeDesc(int i)
 {
     const CHEAT& c = s_acheat[i];
-    return {c.pchzName, c.an, false};
+    return {c.pchzName, c.an, false, c.ck == CK_Job ? c.arg : -1};
 }
 const char* RunCheatCode(SW* psw, int i)
 {

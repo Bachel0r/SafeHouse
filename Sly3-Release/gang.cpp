@@ -1749,7 +1749,8 @@ void PostLoadMurray(MURRAY* p)
     sly3::InitBall3(p);   // (s3-gadgets) Be The Ball's parts (Sly 3 +0x1AE4..)
     p->psmIdle = PPart<SM>(palo, 0x1028);
     p->paseg13E0 = PPart<ASEG>(palo, 0x13E0);
-    p->paseg1AE8 = PPart<ASEG>(palo, 0x1AE8);
+    // Raging Inferno Flop (USA 0x1DEA78, PAL 0x1DEEF0): part 556. The Sly 2 slot now maps to a rowing clip.
+    p->paseg1AE8 = PPart<ASEG>(palo, FN3_TAG | 0x1AC8u);
     // Both retail builds select these Sly 3 parts for the carry anchor and the throw and pickup clips.
     p->plo13EC = PloPart(palo, FN3_TAG | 0x153Cu);
     p->paseg140C = PPart<ASEG>(palo, FN3_TAG | 0x155Cu);
@@ -2336,7 +2337,7 @@ void MurrayTakeObject(ACTOR* pa, LO* puse)
 
 bool FStartMurrayCarrySlam(MURRAY* p)
 {
-    if (!PPart<ASEG>(p->palo, 0x1438)) return false;
+    if (!PPart<ASEG>(p->palo, FN3_TAG | 0x1574u)) return false;
     p->f143C = 0;
     SetMurrayState(p, 8);
     return true;
@@ -2545,9 +2546,9 @@ void SetMurrayState(MURRAY* p, int n)
         break;
     case 13: UpdateActorStepMesh(p); return;  // (the interaction's animation: 0x192BD8 after this)
     case 8:
-        // Diablo Fire Slam (19) / the slam of a carried guard: +0x1AE4 when +0x143C, else +0x1438; no velocity
-        // (orig3 0x1DE690 case 8: +0x1AC4 (oid 555) when +0x1578, else +0x1574; Sly 2's +0x1AE4 is Sly 3's rowing clip 0 +0x1C6C)
-        paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) && p->f143C ? PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u) : PPart<ASEG>(p->palo, 0x1438);
+        // USA 0x1DEBB4 / PAL 0x1DF02C: worlds without the optional fire clip still use the standard slam.
+        if (p->f143C) paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1AC4u);
+        if (!paseg) paseg = PPart<ASEG>(p->palo, FN3_TAG | 0x1574u);
         p->vecVel = glm::vec3(0.0f);
         break;
     case 21:
@@ -3016,6 +3017,10 @@ struct INITGANG
         RegisterObjectSetter(775, [](LO* plo, const CRef& ref) {
             if (BENTLEY* p = PbentleyFromLo(plo)) p->f1818 = ref.m_tagk == TAGK_F32 ? static_cast<int>(ref.m_g) : ref.m_tagk == TAGK_Bool ? ref.m_bool : ref.m_n;
         });
+        // (Sly 3 only, fields +0x4B4 / +0x4B8 / +0x4BC of his jump) the Hover Pack's flames
+        RegisterObjectSetter3(830, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->aploHover3[0] = dynamic_cast<LO*>(r.m_pbasic); });
+        RegisterObjectSetter3(831, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->aploHover3[1] = dynamic_cast<LO*>(r.m_pbasic); });
+        RegisterObjectSetter3(832, [](LO* plo, const CRef& r) { if (BENTLEY* p = PbentleyFromLo(plo)) p->aploHover3[2] = dynamic_cast<LO*>(r.m_pbasic); });
         // EOPID 776 (Bentley's option 759, a field (0x92) at +0x181C): the log idle. Ep7's log rolling (task 3251's
         // module 150: s19 sets it, s20 clears it): standing, his idle machine held in state 0x17B (0x136338), his
         // state 0 clip +0x1820 and the heading 0.5 (0x134DA8). Natively the field never reached the actor (R43b)
@@ -3133,7 +3138,8 @@ bool StartMurrayAbility(ACTOR* pa, int k)
         return true;
     case 15:
         p->n9BC = k;
-        p->pasegAbility = PPart<ASEG>(p->palo, 0x1AC4);  // +0x130C
+        // Fists of Flame (USA 0x1E262C, PAL 0x1E2AA4): part 375, toggled by interaction event 0x2E9.
+        p->pasegAbility = PPart<ASEG>(p->palo, FN3_TAG | 0x1AACu);
         StartInteract(p, 11, nullptr, JTL_Max);
         return true;
     case 19:
@@ -3157,6 +3163,19 @@ bool StartMurrayAbility(ACTOR* pa, int k)
         if (k == sly3::Item2FromItem3(17)) { sly3::StartBall3(p); return true; }   // (s3-gadgets) orig3 0x1E25B0 case 17
         return false;  // (0x141D38: nothing for Murray's other ids, e.g. 27)
     }
+}
+
+// USA 0x1E29B0 / PAL 0x1E2E28: the Diablo blast belongs to the struck guard's position.
+// Its animation manages the effect object's lifetime. Do not move an active blast.
+void PlayMurraySlamBlast(LO* sender, const glm::vec3& pos)
+{
+    MURRAY* p = PmurrayGlobal();
+    if (!p || sender != p->palo || !p->f143C) return;
+    ALO* effect = PPart<ALO>(p->palo, FN3_TAG | 0x1AB8u);
+    ASEG* clip = PPart<ASEG>(p->palo, FN3_TAG | 0x1ABCu);
+    if (!effect || !clip || effect->fInWorld) return;
+    SetAloPos(effect, pos);
+    ApplyAseg(clip, effect, 0.0f, 1.0f, 0, nullptr);
 }
 
 // orig 0x00136870 (Bentley's slot 99) for the gadget framework

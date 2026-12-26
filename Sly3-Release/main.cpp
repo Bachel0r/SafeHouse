@@ -1414,11 +1414,10 @@ int main(int argc, char** argv)
 #include "../platform/switch/image_install.h"
 namespace
 {
-// The installer's job (platform/switch/installer.h): the disc image kept whole as the PC's extractor installs it
-// (platform/switch/image_install.h); the game starts in this process after it.
+// Keep the logical disc image and allow a compatible PC conversion in the same game folder.
 const CaneSwitch::InstallJob s_install = {
     int(cane::GameId::Sly3),
-    "Select a Sly 3: Honor Among Thieves ISO or CHD (USA).",
+    "Select a Sly 3 ISO or CHD (USA, Europe v1.00 or Korea).",
     [](const std::string& iso, const std::string& out, const std::vector<std::string>&, const CaneSwitch::InstallProgress& progress) {
         return CaneSwitch::InstallDiscImage(cane::GameId::Sly3, iso, out, progress);
     },

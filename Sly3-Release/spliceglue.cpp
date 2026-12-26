@@ -40,6 +40,7 @@
 #include "crv.h"
 #include "disc.h"
 #include "lo.h"
+#include "nav.h"
 #include "sidebag.h"
 #include "smrun.h"
 #include "spliceobj.h"
@@ -1758,6 +1759,27 @@ struct INITENSURE
             NearestCrvAll(curve, a[0].GetVector(), &point->pos, nullptr, nullptr, nullptr);
             ref.SetOwnedBasic(std::move(point));
             return ref;
+        });
+        // Sly 3 EOPID 1480 (0x1ED798). Script 3967 chooses its routed walk only
+        // when both ends lie in the same walkable mesh. The optional second
+        // argument excludes points inside a blocking polygon.
+        RegisterObjectMethod3(0x10EBC8, [](LO* plo, const std::vector<CRef>& a) {
+            CRef result;
+            result.SetBool(false);
+            auto* mesh = dynamic_cast<LOXMESH*>(plo);
+            if (!mesh || a.empty() || a[0].m_tagk != TAGK_Vector) return result;
+            const NAVREGION* region = PregionOfMesh(mesh);
+            const glm::vec3 point = a[0].GetVector();
+            if (!region || ItriNav(region, point, 0) < 0) return result;
+            if (a.size() > 1 && a[1].m_tagk == TAGK_Bool && a[1].m_bool)
+            {
+                NAVPOLY* near[129];  // CpolyNear includes the entry at the supplied maximum index.
+                const int count = CpolyNear(region, point, point, 128, near);
+                for (int i = 0; i < count; ++i)
+                    if (FPolyContains(near[i], point)) return result;
+            }
+            result.SetBool(true);
+            return result;
         });
         // 0x1013E8 (option 182 of an ALO: its ASEGA of the ASEG with this oid; 0x1F6788 walks the ASEGA list
         // 0x3E1218), e.g. the boot world's skip of the intro ((s4059 123962 123963): ((alo 182) aseg) then 237)
