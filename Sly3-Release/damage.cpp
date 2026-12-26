@@ -809,6 +809,8 @@ void RestoreActorDamage3(ACTOR* pa)
     if (!pa || !pa->palo) return;
     DAMAGE& d = Dmg(pa);
     const bool fDead = pa->nSubDF4 != -1 && d.pcount && *d.pcount <= 0;
+    // As in StartPlayerCounters without a forced reset (USA 0x156784, PAL 0x15677C).
+    if (d.pcount && *d.pcount == 0) SetActorPower(pa, pa->n1300);
     if (d.pcount) *d.pcount = d.cCapacity;
     d.nFlash = -1;
     d.gFlash = 0.0f;
