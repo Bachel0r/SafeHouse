@@ -270,4 +270,6 @@ if __name__ == "__main__":
         main(*args, opts.keep.resolve())
     else:
         with tempfile.TemporaryDirectory(prefix="slyforge-dual-") as directory:
-            main(*args, Path(directory))
+            # Windows hosted runners can expose TEMP as RUNNER~1. The library
+            # intentionally rejects aliases when it writes a player profile.
+            main(*args, Path(directory).resolve(strict=True))
