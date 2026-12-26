@@ -116,7 +116,9 @@ bool FPostRideWallHit(const GUARD* pg, bool ridden)
             if (xp->xpk == 10 || xp->xpk == 14 || std::fabs(xp->normal.z) > 0.7f) continue;
             if (ridden)
             {
-                const glm::vec2 facing(MatJtLo(pg->palo)[0]), normal(xp->normal);
+                // Both overlap records share this contact. Its normal points toward end zero.
+                const int side = xp->axpd[1].paloRoot == pg->palo ? 1 : 0;
+                const glm::vec2 facing(MatJtLo(pg->palo)[0]), normal(side == 0 ? xp->normal : -xp->normal);
                 const float f = glm::length(facing), n = glm::length(normal);
                 if (f < 0.0001f || n < 0.0001f) continue;
                 const float cosine = glm::dot(facing, normal) / (f * n);
@@ -125,7 +127,7 @@ bool FPostRideWallHit(const GUARD* pg, bool ridden)
                 if (FPrint()) std::printf("ride3: guard %d wall cosine %.4f limit %.4f (t %.3f)\n",
                                           pg->palo->oid, cosine, limit, g_clock.t);
                 if (cosine > limit) continue;
-                ALO* other = xp->axpd[xp->axpd[1].paloRoot == pg->palo ? 0 : 1].palo;
+                ALO* other = xp->axpd[1 - side].palo;
                 if (!other) continue;
                 auto still = reinterpret_cast<bool (*)(ALO*)>(PvNativeVt(other, 62));
                 if (!(still ? still(other) : FAloStill(other))) continue;
