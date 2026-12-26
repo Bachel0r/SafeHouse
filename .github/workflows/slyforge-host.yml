@@ -97,7 +97,7 @@ jobs:
           $env:PATH = "$bin;$env:PATH"
           $commit = $env:GITHUB_SHA.Substring(0,8)
           cmake -S . -B build/host -G Ninja "-DCMAKE_MAKE_PROGRAM=$env:HOST_NINJA" `
-            -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-toolchain.cmake -DCANE_MINGW_ARCH=x86_64 `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:GITHUB_WORKSPACE/cmake/mingw-toolchain.cmake" -DCANE_MINGW_ARCH=x86_64 `
             "-DCMAKE_OBJDUMP=$bin/llvm-objdump.exe" "-DCMAKE_OBJCOPY=$bin/llvm-objcopy.exe" `
             "-DCMAKE_C_COMPILER_LAUNCHER=$env:HOST_CCACHE" "-DCMAKE_CXX_COMPILER_LAUNCHER=$env:HOST_CCACHE" `
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCANE_LTO=OFF `
