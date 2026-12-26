@@ -484,5 +484,11 @@ int main(int argc, char** argv)
     }
     // (the launcher's screen stays up: the game takes its window over, as after its installer; a game with its own
     // graphics backend closes it, RunGame)
+#ifdef CANE_BUNDLED_JETPACK
+    // A first install can restart directly into --game and skip the launcher.
+    // Wait for Startup to resolve the SD path and check installation in both cases.
+    if (game == &cane_game_sly3)
+        return RunGame(*game, argc, argv, [] { Mods::Menu::SeedInstalledJetpack(GetPaths().base); });
+#endif
     return RunGame(*game, argc, argv);
 }
