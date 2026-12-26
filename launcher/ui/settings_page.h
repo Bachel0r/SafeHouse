@@ -638,7 +638,7 @@ private:
         bool any = false;
         for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
             GLFWgamepadstate state{};
-            if (!glfwJoystickIsGamepad(jid) || input::ignoredSteamDuplicate(jid) || !glfwGetGamepadState(jid, &state)) continue;
+            if (!glfwJoystickIsGamepad(jid) || input::ignoredSteamDuplicate(jid) || !input::readGamepadState(jid, &state)) continue;
             for (int b = 0; b <= GLFW_GAMEPAD_BUTTON_LAST; ++b)
                 if (state.buttons[b] == GLFW_PRESS && b != GLFW_GAMEPAD_BUTTON_GUIDE) {
                     any = true;
