@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+namespace slyforge { struct Atmosphere; }
 namespace slyforge::library {
 struct Requirement {
     std::string id, version;
@@ -14,6 +15,20 @@ struct LevelPart {
     int record{}, group{};
     std::string index, fnv64, path;
     std::vector<uint8_t> bytes;
+    std::string edition{}; // Empty for the original, single-disc layout.
+
+    std::string packagePath() const {
+        return edition.empty() ? "files/" + path : "files/Regional/" + edition + "/" + path;
+    }
+};
+struct WorldAtmosphere {
+    std::string edition;
+    int record{};
+    std::shared_ptr<const Atmosphere> profile;
+
+    std::string packagePath() const {
+        return "files/Regional/" + edition + "/levels/" + std::to_string(record) + "/atmosphere.json";
+    }
 };
 struct Package {
     std::string id, kind, key, version, contractDigest, digest;
@@ -33,6 +48,7 @@ struct Package {
     std::filesystem::path userStorage;
     std::vector<std::pair<std::string,double>> settings;
     std::vector<std::pair<std::string,std::vector<uint8_t>>> assetFiles;
+    std::vector<WorldAtmosphere> atmospheres;
 };
 inline std::filesystem::path testRoot;
 inline std::string testProject;

@@ -99,6 +99,7 @@ inline bool ReadStagedGuest(const std::filesystem::path& stagedDir, std::vector<
         // level.patch is always last. Only approved discovery can bind it to a
         // matching installation. Keep the original grants intact for the digest.
         check(requested.is_array(),"invalid guest permissions");
+        check(installedManifest || !m.contains("atmospheres"), "atmospheres require an approved library");
         if (m.contains("levelParts")) {
             check(installedManifest && !requested.empty() && requested.back()=="level.patch",
                   "level parts require an approved library and a final level.patch grant");

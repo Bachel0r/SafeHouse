@@ -1,7 +1,9 @@
 #pragma once
 #include "host.h"
+#include "asset_limits.h"
 #include "command_rights.h"
 #include "level_parts.h"
+#include "guest_atmosphere_io.h"
 #include "../../platform/sha256.h"
 #include "../../platform/mod_config.h"
 #include <algorithm>
@@ -155,13 +157,13 @@ struct Contents {
     cane::mods::config::Config settings;
     size_t manifestBytes{};
     std::vector<std::string> regions;
+    bool patchesLevels{}, regionalAtmosphere{};
 
-    // The module and its files are the same bytes on every disc; only replaced level parts belong to one edition. So
-    // a mod made for both Europe and the USA also runs on the other editions. One made for a single edition may know
-    // that edition's object ids (the API reports the ids of the inserted disc) and runs only there.
+    // Code-only packages for Europe and USA are portable to other discs. A level
+    // patch always needs an explicit match, including after clearing package below.
     bool runsOn(std::string_view region) const {
         const auto lists = [&](std::string_view r) { return std::find(regions.begin(), regions.end(), r) != regions.end(); };
-        return lists(region) || (package.levelParts.empty() && lists("Europe") && lists("USA"));
+        return lists(region) || (!patchesLevels && !regionalAtmosphere && lists("Europe") && lists("USA"));
     }
 };
 
@@ -185,13 +187,10 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
     std::set<std::string> privateAssets;
     if (doc.contains("assets")) {
         const auto& assets=doc.at("assets");
-        check(assets.is_object() && !assets.empty() && assets.size()<=3,"invalid asset declarations");
+        check(assets.is_object() && !assets.empty() && assets.size()<=assetLimits::privateCount,
+              "invalid asset declarations");
         for (const auto& [key,ext] : assets.items()) {
-            const bool device=key=="con" || key=="nul" || key=="prn" || key=="aux" ||
-                (key.size()==4 && (key.starts_with("lpt") || key.starts_with("com")) &&
-                 key.back()>='0' && key.back()<='9');
-            check(!device && !key.empty() && key.size()<=48 && key!="body" && key!="attachment" &&
-                key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos &&
+            check(assetLimits::privateId(key) &&
                 (ext=="glb" || ext=="png" || ext=="wav"), "invalid asset id or type");
             privateAssets.insert("files/assets/mod/"+key+"."+ext.get<std::string>());
         }
@@ -206,6 +205,7 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
     doc.erase("dependencies");
     if (doc.contains("levelParts")) {
         parseLevelParts(pkg,doc.at("levelParts"));
+        contents.patchesLevels = true;
         doc.erase("levelParts");
     }
     for (const auto& value : doc.at("permissions")) {
@@ -227,6 +227,13 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
         check(it!=pkg.dependencies.end() && !it->calls,"invalid or duplicate service target");
         it->calls=true;
     }
+    if (doc.contains("atmospheres")) {
+        check(pkg.kind == "hud" && pkg.worldRead && (pkg.commandRights & commands::LevelWrite),
+              "atmospheres require world.read and level.write");
+        parseAtmospheres(pkg, doc.at("atmospheres"), doc.at("regions"));
+        contents.regionalAtmosphere = true;
+        doc.erase("atmospheres");
+    }
     pkg.version=doc.at("version").get<std::string>();
     check(doc.size()==11 && doc.at("id")==id && doc.at("name").is_string() && !doc.at("name").get<std::string>().empty()
           && doc.at("author").is_string() && doc.at("description").is_string()
@@ -239,7 +246,10 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
           && !std::any_of(author.begin(),author.end(),control)
           && doc.at("description").get_ref<const std::string&>().find('\0')==std::string::npos,"invalid metadata");
     const auto& regions=doc.at("regions");
-    check(regions.is_array() && regions.size()>=1 && regions.size()<=(pkg.levelParts.empty()?3u:1u), "invalid regions");
+    check(regions.is_array() && !regions.empty() && regions.size() <= 3, "invalid regions");
+    if (contents.patchesLevels)
+        check(pkg.levelParts.front().edition.empty() ? regions.size() == 1 : regions == Json::array({"Europe","USA"}),
+              "regions do not match level parts");
     std::set<std::string> editions;
     for (auto& r : regions) check((r=="Europe" || r=="USA" || r=="Korea") && editions.insert(r.get<std::string>()).second,
                                   "unknown or repeated region");
@@ -262,9 +272,15 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
         expected.insert("files/vehicles.json");
         expected.insert(pkg.extended ? "files/assets/models/vehicles/body.glb" : "files/assets/models/vehicles/rc-custom.glb");
     }
-    for (const auto& part : pkg.levelParts) expected.insert("files/" + part.path);
+    for (const auto& part : pkg.levelParts) expected.insert(part.packagePath());
+    std::map<std::string, WorldAtmosphere*> profiles;
+    for (auto& entry : pkg.atmospheres) {
+        profiles.emplace(entry.packagePath(), &entry);
+        expected.insert(entry.packagePath());
+    }
     checkLayout(dir, expected);
     size_t levelBytes = 0;
+    size_t privateRemaining = assetLimits::privateBytes;
     auto level = pkg.levelParts.begin();
     cane::Sha256 hash, contract;
     hashEntry(contract,"mod.json",manifest);
@@ -285,35 +301,53 @@ inline Contents readContents(const fs::path& dir, const std::string& id, const c
             check(lock!=INVALID_HANDLE_VALUE,"asset busy");
             pkg.locks.emplace_back(lock,CloseHandle);
 #endif
-            const bool isLevel = name.starts_with("files/Worlds/");
-            if (isLevel) check(level != pkg.levelParts.end() && level->path == name.substr(6), "unexpected level part");
-            const auto limit = isLevel ? levelReadLimit(pkg,*level) : size_t(1024*1024);
-            auto bytes=ReadGuestFile(path,isLevel ? std::min(limit,levelTotalLimit-levelBytes) : limit);
+            const auto profile = profiles.find(name);
+            const bool isProfile = profile != profiles.end();
+            const bool isLevel = !isProfile && (name.starts_with("files/Worlds/") || name.starts_with("files/Regional/"));
+            const bool local = privateAssets.contains(name);
+            if (isLevel) check(level != pkg.levelParts.end() && level->packagePath() == name, "unexpected level part");
+            const auto limit = isProfile ? atmosphereLimit : isLevel ? levelReadLimit(pkg,*level) : assetLimits::fileBytes;
+            const auto remaining = isLevel ? levelTotalLimit-levelBytes : local ? privateRemaining : limit;
+            auto bytes=ReadGuestFile(path,std::min(limit,remaining));
             hashEntry(hash,name,bytes);
             hashEntry(contract,name,bytes);
-            const bool local = privateAssets.contains(name);
             if (privateReload) {
                 // Manifest locks each private name and type. Everything else,
                 // including a vehicle body and attachment, keeps its exact hash.
                 if (local) hashEntry(privateContract, name, {});
                 else hashEntry(privateContract, name, bytes);
             }
+            if (isProfile) {
+                auto& entry = *profile->second;
+                entry.profile = readAtmosphere(bytes, entry.record);
+                continue;
+            }
             if (local) {
+                privateRemaining -= bytes.size();
                 pkg.assetFiles.emplace_back(name.substr(sizeof("files/assets/mod/")-1),std::move(bytes));
                 continue;
             }
             if ((pkg.commandRights & commands::AssetsRead) && pkg.extended && name.ends_with(".glb"))
                 pkg.assetFiles.emplace_back(pkg.kind=="vehicle"?"body":"attachment",std::move(bytes));
-            pkg.files.push_back(name.substr(6));
             if (isLevel) {
                 if (level->group == -1) placement::tableOffset(bytes);
                 else checkLevelBytes(bytes,limit);
                 levelBytes += bytes.size();
-                level->bytes = std::move(bytes);
+                // Approval and reload cover both editions. Only the selected
+                // disc participates in overlay conflicts at its logical paths.
+                if (!region || level->edition.empty() || level->edition == region) {
+                    pkg.files.push_back(region ? level->path : name.substr(6));
+                    level->bytes = std::move(bytes);
+                }
                 ++level;
-            }
+            } else pkg.files.push_back(name.substr(6));
         }
     }
+    check(level == pkg.levelParts.end(), "missing level part");
+    if (region) std::erase_if(pkg.atmospheres, [&](const auto& entry) { return entry.edition != region; });
+    if (region) std::erase_if(pkg.levelParts,[&](const auto& part) {
+        return !part.edition.empty() && part.edition != region;
+    });
     // Code reload and replay cannot introduce a text writer after discovery.
     // The local approval digest still covers the exact package bytes only.
     if (pkg.independentUi) hashEntry(contract,"ui.canvas-only",{1});
@@ -335,6 +369,7 @@ inline Json grantFor(const Contents& contents) {
 // The grant is a local decision outside the package. Verify it before exposing any overlay path.
 inline Package load(const fs::path& root, const std::string& id, const char* region, size_t* metadataBytes = nullptr) {
     auto check = preflight::Reader::require;
+    check(region && *region, "missing game region");
     check(validId(id),"invalid grant id");
     const auto dir = root/"Packages"/id;
     const auto grantBytes = ReadGuestFile(root/".slyforge"/"grants"/(id+".json"),4096);
@@ -363,7 +398,12 @@ inline Package load(const fs::path& root, const std::string& id, const char* reg
     return std::move(pkg);
 }
 
-inline std::vector<Package> discover(const fs::path& root,const char* region,const LevelSource& source = {}) {
+// The launcher can report approvals and satisfied dependencies without a
+// converted disc. That scan must never return packages for the game to mount.
+using Approvals = std::map<std::string,bool>; // approved ID -> dependencies and slot available
+
+inline std::vector<Package> scanLibrary(const fs::path& root, const char* region,
+                                        const LevelSource& source, Approvals* review) {
     std::vector<Package> result;
     try {
         auto grants=root/".slyforge"/"grants";
@@ -389,12 +429,14 @@ inline std::vector<Package> discover(const fs::path& root,const char* region,con
                 size_t bytes = 0;
                 auto pkg = load(root, id, region, &bytes);
                 if (pkg.id.empty()) continue;
+                if (review) review->emplace(id, false);
                 size_t retained = pkg.module.size();
+                retained += pkg.atmospheres.size() * atmosphereLimit;
                 for (const auto& part : pkg.levelParts) retained += part.bytes.size();
                 for (const auto& asset : pkg.assetFiles) retained += asset.second.size();
                 preflight::Reader::require(bytes <= metadataLimit - metadata, "guest metadata budget exceeded");
                 preflight::Reader::require(retained <= payloadLimit - payload, "guest data budget exceeded");
-                if (!pkg.levelParts.empty()) checkLevelSource(pkg,region,source);
+                if (!review && !pkg.levelParts.empty()) checkLevelSource(pkg,region,source);
                 // Explicit per-character abilities have their own native definition
                 // and scope. Preserve the shared slot for old unscoped packages.
                 preflight::Reader::require(pkg.kind == "vehicle" || pkg.independentUi ||
@@ -413,6 +455,18 @@ inline std::vector<Package> discover(const fs::path& root,const char* region,con
         std::fprintf(stderr,"sly-runtime: invalid guest library\n");
         return {};
     }
-    return resolve(std::move(result));
+    if (!review) return resolve(std::move(result));
+    for (const auto& pkg : resolve(std::move(result))) review->at(pkg.id) = true;
+    return {};
+}
+
+inline std::vector<Package> discover(const fs::path& root,const char* region,const LevelSource& source = {}) {
+    return scanLibrary(root,region,source,nullptr);
+}
+
+inline Approvals reviewApprovals(const fs::path& root, const char* region) {
+    Approvals result;
+    scanLibrary(root,region,{},&result);
+    return result;
 }
 }

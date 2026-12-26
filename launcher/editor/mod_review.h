@@ -111,6 +111,13 @@ public:
                                                               [&](const auto& a) { return modAbilityCovers(a, permission); }))
                 bullet(permission.c_str());
         if (!mod.levels.empty()) caption((std::string(tr("Changed levels")) + ": " + joined(mod.levels)).c_str(), color::text2);
+        for (const auto& [edition, records] : mod.atmospheres) {
+            std::string label = edition == "Europe" ? "Europe (PAL)" : edition;
+            label += " · ";
+            if (records.empty()) label += tr("No lighting changes");
+            else label += std::string(tr("Lighting and environment")) + " · " + joined(records);
+            textWrapped(label.c_str(), fonts().body, color::text2);
+        }
         if (!mod.needs.empty()) {
             std::vector<std::string> needs;
             for (const auto& [id, version] : mod.needs) needs.push_back(version.empty() ? id : id + " " + version);
