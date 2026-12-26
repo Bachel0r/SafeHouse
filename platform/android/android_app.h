@@ -68,6 +68,7 @@ ImportStatus driverImport();
 ImportStatus modImport();
 // A single Sly 3 .sly3mod/.zip document. The launcher owns the returned cache file.
 void requestSly3Archive();
+void cancelSly3Archive();
 ImportStatus sly3Archive();
 // Bentley's Hackpack's install source (NativeBridge.importHackpack): the .pkg + .rap picked together (tree false) or a
 // folder (tree true), copied into files/imports/hackpack/ (status.path: the folder to pass to the installer).

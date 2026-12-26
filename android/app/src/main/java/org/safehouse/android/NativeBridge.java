@@ -39,7 +39,6 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Private application bridge. Native game and tools keep their existing JSONL IPC. */
 public final class NativeBridge {
     static final int PICK_ISO = 301, PICK_MOD = 302, PICK_DRIVER = 303, PICK_HACKPACK_FILES = 304, PICK_HACKPACK_TREE = 305;
-    private static final int PICK_SLY3_ARCHIVE = 306;
     static final int EVENT_PID = 1, EVENT_EXIT = 2, EVENT_CLOSING = 3;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final AtomicLong NEXT_CHILD = new AtomicLong(1);
@@ -50,7 +49,7 @@ public final class NativeBridge {
     private static volatile ImportState iso = new ImportState();
     private static volatile ImportState hackpack = new ImportState();
     private static volatile ImportState mod = new ImportState();
-    private static volatile ImportState sly3Archive = new ImportState();
+    private static volatile ArchiveRequest sly3Archive = new ArchiveRequest(0);
     private static volatile ImportState driver = new ImportState();
 
     // This process's token: the process that started it watches the token's death (startChild).
@@ -107,11 +106,45 @@ public final class NativeBridge {
             input = output = null;
         }
     }
-    private static final class ImportState {
-        volatile boolean pending;
+    private static class ImportState {
+        volatile boolean pending, cancelled;
         volatile double progress;
         volatile String path = "", error = "";
         String[] fields() { return new String[] {pending ? "1" : "0", Double.toString(progress), path, error}; }
+    }
+
+    // A provider can finish copying after Cancel, or return an old choice after a new picker opens.
+    // Only the app-created temp file changes ownership, once, on a completed poll from the launcher.
+    static final class ArchiveRequest extends ImportState {
+        // Keep dynamic codes disjoint from the fixed launcher's codes and below 16 bits.
+        static final int FIRST = 0x4300, LAST = 0x4fff;
+        final int request;
+        private File ready;
+
+        ArchiveRequest(int code) { request = code; }
+        ArchiveRequest next() {
+            cancel();
+            return new ArchiveRequest(request < FIRST || request >= LAST ? FIRST : request + 1);
+        }
+        synchronized void publish(File temporary) throws IOException {
+            if (cancelled) throw new IOException("Cancelled");
+            ready = temporary;
+        }
+        synchronized String[] take() {
+            String[] result = fields();
+            if (!pending && ready != null) {
+                result[2] = ready.getAbsolutePath();
+                ready = null;
+            }
+            return result;
+        }
+        synchronized void cancel() {
+            cancelled = true;
+            if (ready != null) {
+                ready.delete();
+                ready = null;
+            }
+        }
     }
 
     static native void nativeInitialize(String files, String libraries);
@@ -585,26 +618,23 @@ public final class NativeBridge {
         });
     }
     /** Pick just the archive. The existing folder import still uses PICK_MOD. */
-    public static void selectSly3Archive() {
-        ImportState state = new ImportState();
+    public static synchronized void selectSly3Archive() {
+        ArchiveRequest state = sly3Archive.next();
         state.pending = true;
         sly3Archive = state;
         Activity current = activity;
         if (current == null) { state.error = "Android launcher is unavailable"; state.pending = false; return; }
         UI.post(() -> {
+            if (state.cancelled) return;
             try {
                 // Providers often advertise .sly3mod as an unknown type. Verify the name and archive separately.
                 current.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
-                    .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), PICK_SLY3_ARCHIVE);
+                    .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), state.request);
             } catch (Exception error) { state.error = "No document picker is available"; state.pending = false; }
         });
     }
-    public static String[] sly3ArchiveStatus() {
-        ImportState state = sly3Archive;
-        String[] result = state.fields();
-        if ("0".equals(result[0])) state.path = "";   // one completed handoff, even if the worker has just finished
-        return result;
-    }
+    public static String[] sly3ArchiveStatus() { return sly3Archive.take(); }
+    public static void cancelSly3Archive() { sly3Archive.cancel(); }
     public static void importMod() {
         mod = new ImportState(); mod.pending = true;
         Activity current = activity;
@@ -710,9 +740,10 @@ public final class NativeBridge {
     }
     static void selectionResult(int request, int result, Intent data) {
         if (request == PICK_HACKPACK_FILES || request == PICK_HACKPACK_TREE) { hackpackResult(request, result, data); return; }
-        if (request != PICK_ISO && request != PICK_MOD && request != PICK_DRIVER && request != PICK_SLY3_ARCHIVE) return;
-        ImportState state = request == PICK_ISO ? iso : request == PICK_DRIVER ? driver :
-                            request == PICK_SLY3_ARCHIVE ? sly3Archive : mod;
+        ArchiveRequest archive = sly3Archive;
+        boolean isArchive = request != 0 && request == archive.request && !archive.cancelled && archive.pending;
+        if (request != PICK_ISO && request != PICK_MOD && request != PICK_DRIVER && !isArchive) return;
+        ImportState state = request == PICK_ISO ? iso : request == PICK_DRIVER ? driver : isArchive ? archive : mod;
         Activity current = activity;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null || current == null) {
             state.pending = false; return;
@@ -725,7 +756,7 @@ public final class NativeBridge {
         new Thread(() -> {
             File staging = null;
             try {
-                if (request == PICK_SLY3_ARCHIVE) {
+                if (isArchive) {
                     String name = "";
                     long size = -1;
                     try (Cursor cursor = current.getContentResolver().query(uri,
@@ -745,7 +776,7 @@ public final class NativeBridge {
                     staging = File.createTempFile("sly3-", name.endsWith(".zip") ? ".zip" : ".sly3mod", cache);
                     // copyFile also checks bytes read when the provider omits or misreports the size.
                     copyFile(current, uri, staging, state, size, Math.min(available, limit));
-                    state.path = staging.getAbsolutePath();
+                    archive.publish(staging);
                     staging = null;
                 } else if (request == PICK_DRIVER) {
                     File drivers = new File(current.getFilesDir(), "drivers");
@@ -857,6 +888,7 @@ public final class NativeBridge {
             if (input == null) throw new IOException("Cannot read selected document");
             byte[] bytes = new byte[1 << 20]; long copied = 0; int count;
             while ((count = input.read(bytes)) != -1) {
+                if (state.cancelled) throw new IOException("Cancelled");
                 if (copied > maximumBytes - count) throw new IOException("Selected content exceeds the import size limit");
                 if ((copied & ((64L << 20) - 1)) < bytes.length &&
                     new StatFs(destination.getParent()).getAvailableBytes() < count + (32L << 20))

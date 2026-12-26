@@ -284,6 +284,7 @@ void requestDriverImport() { call("importDriver"); }
 ImportStatus driverImport() { return importStatus("driverStatus"); }
 ImportStatus modImport() { return importStatus("modStatus"); }
 void requestSly3Archive() { call("selectSly3Archive"); }
+void cancelSly3Archive() { call("cancelSly3Archive"); }
 ImportStatus sly3Archive() { return importStatus("sly3ArchiveStatus"); }
 void requestHackpackImport(bool tree) {
     Environment e;

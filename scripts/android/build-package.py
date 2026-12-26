@@ -169,7 +169,9 @@ def main():
     build_number = os.environ.get('SAFEHOUSE_BUILD_NUMBER', '') or '0'
     if not base or not build_number.isdigit():
         parser.error('no project version in CMakeLists.txt, or SAFEHOUSE_BUILD_NUMBER is not a number')
-    run([args.gradle, '-p', ROOT / 'android', 'assembleRelease' if release else 'assembleDebug', '--console=plain',
+    # Exercise the picker handoff and touch geometry on the host JVM in the existing packaging job.
+    tests = ['test' + variant.capitalize() + 'UnitTest'] if os.environ.get('GITHUB_ACTIONS') == 'true' else []
+    run([args.gradle, '-p', ROOT / 'android', *tests, 'assemble' + variant.capitalize(), '--console=plain',
          '--max-workers=2', '--no-daemon', '--project-cache-dir', stage / 'gradle-project-cache',
          '-PsafehouseAppBuildDir=' + str(gradle_build), '-PsafehouseJniDir=' + str(stage / 'jniLibs'),
          '-PsafehouseAssetsDir=' + str(assets), '-PsafehouseBaseVersion=' + base[1], '-PsafehouseBuildNumber=' + build_number]

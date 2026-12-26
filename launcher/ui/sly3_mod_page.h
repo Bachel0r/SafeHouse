@@ -95,7 +95,10 @@ class Sly3ModPage {
                     return *cancel || lib.importFile(temporary.file, why);
 #endif
                 }
-                if (*cancel) return true;
+                if (*cancel) {
+                    android::cancelSly3Archive();
+                    return true;
+                }
                 const int pct = static_cast<int>(selected.progress * 100);
                 if (pct != progress) {
                     progress = pct;
