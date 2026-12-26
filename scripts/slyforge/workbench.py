@@ -72,6 +72,9 @@ def build():
                      "-p:IncludeSlyForgePlaytest=false", "-p:IncludeSlyForgeAuthoringSamples=false",
                      f"-p:SafeHouseSourceDirectory={ROOT / 'Sly3-Release'}")
     files = stage(studio, SDK, NUGET, VALIDATOR, RID, desktop=True)
+    files["SlyMotionReader.exe"] = TEMP / "SlyMotionReader.exe"
+    files["SlySafeHouseBridge.dll"] = TEMP / "bridge/SlySafeHouseBridge.dll"
+    files["licenses/nlohmann-json.txt"] = ROOT / "licenses/nlohmann-json.txt"
     for name in (".exe", ".dll", ".deps.json", ".runtimeconfig.json"):
         files["SlyForge.Cli" + name] = cli / ("SlyForge.Cli" + name)
     archive(WORK, STUDIO, files, note)
@@ -130,6 +133,10 @@ def test():
     run(WORK / "regions/Regions.exe", WORK / "regional-exports", "--export")
     failures = []
     for label, probe in (
+        ("World inspector", lambda: run(sys.executable, "-B", ROOT / "scripts/slyforge/test_world_bridge.py",
+                                       studio / "SlySafeHouseBridge.dll")),
+        ("Motion reader", lambda: run(sys.executable, "-B", SDK / "native/MotionReader/test_motion_reader.py",
+                                      studio / "SlyMotionReader.exe")),
         ("PAL and USA", lambda: run(sys.executable, "-B", SDK / "portable/test_dual_levels.py", standard, cli, timeout=900)),
         ("Model Studio", lambda: smoke_ui(studio, "model-studio", "checks.txt")),
         ("Atmospheres", lambda: test_levels(studio, cli)),

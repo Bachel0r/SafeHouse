@@ -21,7 +21,7 @@ internal sealed partial class LevelMotions
     private sealed record Samples(int Id, int Ticks, float Rate, float[][][] Frames);
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     private static string Reader => Path.Combine(AppContext.BaseDirectory, "SlyMotionReader.exe");
-    private static string Binder => Path.Combine(AppContext.BaseDirectory, "GuestRuntime", "SlySkinReader.exe");
+    private static string LegacyBinder => Path.Combine(AppContext.BaseDirectory, "GuestRuntime", "SlySkinReader.exe");
     internal static bool Available => File.Exists(Reader);
     private readonly string[] input;
     private readonly LevelMotionSource source;
@@ -190,23 +190,33 @@ internal sealed partial class LevelMotions
         if (rig == null)
         {
             byte[]? sfb = null;
-            if (File.Exists(Binder))
+            // A standalone reader is present in older Studio distributions. New kits use
+            // the bundled game to get exactly the same mesh and outfit as the level.
+            bool legacy = File.Exists(LegacyBinder);
+            var binder = legacy ? LegacyBinder : SafeHouseInstallations.GuestRuntimePath;
+            if (File.Exists(binder))
             {
                 var path = Path.Combine(Path.GetTempPath(), $"sly-{Guid.NewGuid():N}.sfb");
                 try
                 {
                     string[] request = [game.DataDirectory, Num(actor.WorldRecord), Num(actor.GroupIndex), Num(actor.Oid), Num(actor.ClassId), path];
                     if (actor.OutfitId is int outfit) request = [..request, Num(outfit)];
-                    var key = actorKey + "|" + FileKey(Binder) + "|" + FileKey(Path.Combine(Path.GetDirectoryName(file)!, "Graphics.bin"))
+                    var key = actorKey + "|" + FileKey(binder) + "|" + FileKey(Path.Combine(Path.GetDirectoryName(file)!, "Graphics.bin"))
                         + "|" + Convert.ToHexString(SHA256.HashData(model));
                     sfb = await Cached(CacheId(key), async () =>
                     {
-                        await Run(Binder, request, 45, token);
+                        if (!legacy)
+                        {
+                            await Task.Run(() => SafeHousePlaytest.RequireBundledRuntime(binder, "GuestRuntime"), token);
+                            request = ["--editor-skin-read", ..request];
+                        }
+                        await Run(binder, request, 45, token);
                         if (new FileInfo(path).Length > 3_000_000) throw new InvalidDataException("Oversized skin metadata.");
                         return await File.ReadAllBytesAsync(path, token);
                     }, token);
                 }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception)
+                catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception
+                    or CryptographicException or UnauthorizedAccessException)
                 {
                     Debug.WriteLine(ex.Message);
                 }

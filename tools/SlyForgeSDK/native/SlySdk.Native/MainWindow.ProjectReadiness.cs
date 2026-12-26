@@ -22,18 +22,8 @@ public partial class MainWindow
                     or CryptographicException or ArgumentException) { return issue.Message; }
             }
 
-            static string? Runtime(string path, string kind) => Check(() =>
-            {
-                SafeHousePlaytest.RequireBundledDependencies(path);
-                using var manifest = typeof(MainWindow).Assembly.GetManifestResourceStream("SlyForge.Runtime.inputs")
-                    ?? throw new InvalidDataException("Missing runtime fingerprints.");
-                using var reader = new StreamReader(manifest);
-                using var stream = File.OpenRead(path);
-                var expected = kind + " " + Convert.ToHexString(SHA256.HashData(stream));
-                while (reader.ReadLine() is { } line)
-                    if (line.Equals(expected, StringComparison.OrdinalIgnoreCase)) return;
-                throw new InvalidDataException(Path.GetFullPath(path));
-            });
+            static string? Runtime(string path, string kind) =>
+                Check(() => SafeHousePlaytest.RequireBundledRuntime(path, kind));
 
             return new(Check(() => { using var kit = new GuestToolchain(starter: true); }),
                 Runtime(SafeHouseInstallations.GuestRuntimePath, "GuestRuntime"),

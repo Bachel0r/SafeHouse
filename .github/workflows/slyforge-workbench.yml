@@ -8,6 +8,13 @@ on:
       - .github/workflows/slyforge-workbench.yml
       - scripts/slyforge/**
       - tools/SlyForgeSDK/native/SlySdk.Native/**
+      - tools/SlyForgeSDK/native/SafeHouseBridge/**
+      - tools/SlyForgeSDK/native/Build-SafeHouseBridge.ps1
+      - tools/SlyForgeSDK/native/MotionReader/**
+      - editor/core/world.cpp
+      - editor/core/world.h
+      - Libraries/include/nlohmann/**
+      - licenses/nlohmann-json.txt
       - tools/SlyForgeSDK/guest/Guest.targets
       - tools/SlyForgeSDK/guest/include/**
       - tools/SlyForgeSDK/guest/include-host/guest_preflight.h
@@ -90,6 +97,13 @@ jobs:
           sparse-checkout: |
             /scripts/slyforge/
             /tools/SlyForgeSDK/native/SlySdk.Native/
+            /tools/SlyForgeSDK/native/SafeHouseBridge/
+            /tools/SlyForgeSDK/native/Build-SafeHouseBridge.ps1
+            /tools/SlyForgeSDK/native/MotionReader/
+            /editor/core/world.cpp
+            /editor/core/world.h
+            /Libraries/include/nlohmann/
+            /licenses/nlohmann-json.txt
             /tools/SlyForgeSDK/portable/
             /tools/SlyForgeSDK/guest/Guest.targets
             /tools/SlyForgeSDK/guest/include/
@@ -146,6 +160,13 @@ jobs:
           if errorlevel 1 exit /b 1
           cl /nologo /std:c++20 /utf-8 /EHsc /O2 /MT /Fo"%RUNNER_TEMP%\validate.obj" /Fe"%RUNNER_TEMP%\sly-validate.exe" tools\SlyForgeSDK\guest\validate.cpp
           if errorlevel 1 exit /b 1
+
+      - name: Build the world inspector and the standalone motion reader
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./tools/SlyForgeSDK/native/Build-SafeHouseBridge.ps1 -OutputDirectory "$env:RUNNER_TEMP/bridge"
+          ./tools/SlyForgeSDK/native/MotionReader/Build-MotionReader.ps1 -Output "$env:RUNNER_TEMP/SlyMotionReader.exe"
 
       - name: Build from source and verify the download contents
         run: python -B scripts/slyforge/workbench.py build

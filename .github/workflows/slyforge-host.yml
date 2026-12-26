@@ -196,12 +196,19 @@ jobs:
               '--mod-level-design-support': 'slyforge-level-design/1',
               '--mod-test-world-support': 'slyforge-mod-test-world/1',
               '--mod-editor-preview-support': 'slyforge-editor-preview/1',
+              '--editor-skin-support': 'slyforge-skin/1',
+              '--guest-dual-level-support': 'slyforge-guest-dual-level/1',
               '--mod-level-atmosphere-support': 'slyforge-level-atmosphere/1',
               '--guest-level-atmosphere-support': 'slyforge-guest-level-atmosphere/1',
               '--sly-runtime-behavior-version': 'sly3-runtime-behavior:1',
           }.items():
               if invoke(game, flag) != expected:
                   raise SystemExit('Unexpected runtime capability for ' + flag)
+          missing = scratch / 'missing.sfb'
+          invalid = subprocess.run([game, '--editor-skin-read', scratch, '1', '0', '25', '51', missing],
+                                   capture_output=True, timeout=15)
+          if invalid.returncode != 2 or missing.exists() or b'Expected a local game installation' not in invalid.stderr:
+              raise SystemExit('Missing game data must never generate a binding or launch gameplay')
           for check in ('--settings-selftest', '--renderer-selftest', '--action-input-selftest'):
               invoke(game, check)
           module = ctypes.CDLL(str(runtime / 'SlyForgeWorldEditor.dll'), winmode=0x1100)

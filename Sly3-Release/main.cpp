@@ -503,6 +503,17 @@ static int GlSelfTestCommand(const std::string& out)
 
 int main(int argc, char** argv)
 {
+#if defined(_WIN32) && SLY3_EDITOR
+    // Keep model inspection separate from gameplay, mod discovery and user settings.
+    if (argc == 2 && !std::strcmp(argv[1], "--editor-skin-support")) {
+        std::puts("slyforge-skin/1");
+        return 0;
+    }
+    if (argc >= 2 && !std::strcmp(argv[1], "--editor-skin-read")) {
+        int RunEditorSkinReader(int, char**);
+        return RunEditorSkinReader(argc, argv);
+    }
+#endif
 #ifdef SLY_RUNTIME_WASM
 #ifdef SLY_RUNTIME_BEHAVIOR
     if (argc == 2 && !std::strcmp(argv[1], "--guest-object-support")) {

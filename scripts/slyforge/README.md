@@ -14,7 +14,7 @@ Workflow artifacts inherit repository visibility. Keep private projects, game ex
 
 Extract the entire folder before starting `SlySdk.exe` or `SlyForge.Portable`. Linux users should use an extractor that preserves executable bits, such as `unzip`. Set `SLYFORGE_LLVM_BIN` to an absolute directory containing both Linux compiler tools if the default search paths do not apply.
 
-These are authoring packages. They omit the native world editor, bridge, game executable, live playtest runtime, game data and installed profiles. Creating or checking a mod does not establish that it runs on any console, phone or computer.
+The Studio ZIP includes a read-only world inspector and animation reader. It omits the native 3D world editor, Blender executable, game executable, live playtest runtime, game data and installed profiles. Creating or checking a mod does not establish that it runs on any console, phone or computer.
 
 ## Source and build inputs
 
@@ -28,6 +28,7 @@ The checkout is sparse. The Windows job needs the following inputs.
 - `guest/Guest.targets`, `guest/include`, `guest/starter` and `guest/samples` supply the authoring kit. Both hosts compile `guest/validate.cpp` against `guest/include-host/guest_preflight.h` and embed the validator fingerprint.
 - `guest/cli/Program.cs` remains the public command parser. The project includes that source once and compiles the newest shared classes from `native/SlySdk.Native`. The Portable project uses the same package and project readers.
 - `guest/tests/regions` and the Python tests in `portable` use disposable test data. The Linux checkout excludes Studio media and the game source references.
+- Windows builds the world inspector from `editor/core/world.cpp` and the Studio bridge. The motion reader builds directly from `native/MotionReader`. Synthetic tests run both tools from the extracted download without a game disc or user profile.
 
 ## What the checks prove
 

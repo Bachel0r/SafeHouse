@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -192,6 +193,19 @@ internal static class SafeHousePlaytest
         if (game.RuntimeDependencyDirectories is not { Count: > 0 } directories) return;
         var existing = start.Environment.TryGetValue("PATH", out var path) ? path : null;
         start.Environment["PATH"] = string.Join(Path.PathSeparator, directories.Append(existing ?? ""));
+    }
+
+    internal static void RequireBundledRuntime(string path, string kind)
+    {
+        RequireBundledDependencies(path);
+        using var manifest = typeof(SafeHousePlaytest).Assembly.GetManifestResourceStream("SlyForge.Runtime.inputs")
+            ?? throw new InvalidDataException("Missing runtime fingerprints.");
+        using var reader = new StreamReader(manifest);
+        using var stream = File.OpenRead(path);
+        var expected = kind + " " + Convert.ToHexString(SHA256.HashData(stream));
+        while (reader.ReadLine() is { } line)
+            if (line.Equals(expected, StringComparison.OrdinalIgnoreCase)) return;
+        throw new InvalidDataException(Path.GetFullPath(path));
     }
 
     internal static void RequireBundledDependencies(string executable)
