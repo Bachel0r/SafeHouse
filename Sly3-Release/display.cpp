@@ -17,6 +17,9 @@
 #include "../platform/monitor_select_glfw.h"
 #include "audio.h"
 #include "rumble.h"
+#if defined(CANE_IOS)
+#include "../platform/ios/ios_app.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -406,6 +409,9 @@ void UpdateDisplayMonitors(GLFWwindow* window)
 void InstallDisplayCallbacks(GLFWwindow* window)
 {
     if (window) glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
+#if defined(CANE_IOS)
+    if (window) cane::ios::routeGamepadToController();
+#endif
 }
 
 DISPPROJ ProjectionForDisplay(float radFovY, float rAspectCm)
