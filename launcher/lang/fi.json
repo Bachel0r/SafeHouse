@@ -909,6 +909,8 @@
   "Unbound": "Ei määritetty",
   "Uncapped": "Rajoittamaton",
   "Uninstall": "Poista asennus",
+  "Disable this mod in all regions": "Poista modi käytöstä kaikilla alueilla",
+  "Mod removed. Some files are still in use.": "Modi poistettu. Osa tiedostoista on yhä käytössä.",
   "Uninstall %s?": "Poistetaanko pelin %s asennus?",
   "Unknown region": "Tuntematon alue",
   "Unsupported address: %s": "Osoitetta ei tueta: %s",

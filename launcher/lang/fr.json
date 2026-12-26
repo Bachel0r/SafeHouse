@@ -909,6 +909,8 @@
   "Unbound": "Non attribué",
   "Uncapped": "Illimitée",
   "Uninstall": "Désinstaller",
+  "Disable this mod in all regions": "Désactiver ce mod pour toutes les régions",
+  "Mod removed. Some files are still in use.": "Mod retiré. Certains fichiers sont encore utilisés.",
   "Uninstall %s?": "Désinstaller %s ?",
   "Unknown region": "Région inconnue",
   "Unsupported address: %s": "Adresse non prise en charge : %s",

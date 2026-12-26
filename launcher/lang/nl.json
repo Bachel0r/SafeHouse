@@ -909,6 +909,8 @@
   "Unbound": "Niet toegewezen",
   "Uncapped": "Onbeperkt",
   "Uninstall": "Verwijderen",
+  "Disable this mod in all regions": "Deze mod voor alle regio’s uitschakelen",
+  "Mod removed. Some files are still in use.": "Mod verwijderd. Enkele bestanden zijn nog in gebruik.",
   "Uninstall %s?": "%s verwijderen?",
   "Unknown region": "Onbekende regio",
   "Unsupported address: %s": "Niet-ondersteund adres: %s",

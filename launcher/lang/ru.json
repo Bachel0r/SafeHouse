@@ -909,6 +909,8 @@
   "Unbound": "Не назначено",
   "Uncapped": "Без ограничения",
   "Uninstall": "Удалить",
+  "Disable this mod in all regions": "Отключить этот мод для всех регионов",
+  "Mod removed. Some files are still in use.": "Мод удалён. Некоторые файлы ещё используются.",
   "Uninstall %s?": "Удалить %s?",
   "Unknown region": "Неизвестный регион",
   "Unsupported address: %s": "Неподдерживаемый адрес: %s",

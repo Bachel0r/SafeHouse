@@ -909,6 +909,8 @@
   "Unbound": "지정 안 됨",
   "Uncapped": "제한 없음",
   "Uninstall": "제거",
+  "Disable this mod in all regions": "모든 지역에서 이 모드 비활성화",
+  "Mod removed. Some files are still in use.": "모드를 삭제했습니다. 일부 파일은 아직 사용 중입니다.",
   "Uninstall %s?": "%s을(를) 제거할까요?",
   "Unknown region": "알 수 없는 지역",
   "Unsupported address: %s": "지원하지 않는 주소: %s",

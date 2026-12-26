@@ -909,6 +909,8 @@
   "Unbound": "Ej tilldelad",
   "Uncapped": "Obegränsad",
   "Uninstall": "Avinstallera",
+  "Disable this mod in all regions": "Inaktivera den här modden i alla regioner",
+  "Mod removed. Some files are still in use.": "Modden har tagits bort. Vissa filer används fortfarande.",
   "Uninstall %s?": "Avinstallera %s?",
   "Unknown region": "Okänd region",
   "Unsupported address: %s": "Adressen stöds inte: %s",

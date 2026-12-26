@@ -8,7 +8,6 @@
  "strings": {
   "The mod, permissions and previous versions will be removed for all regions. Saves and settings are kept.": "Se eliminarán el mod, sus permisos y las versiones anteriores de todas las regiones. Se conservarán las partidas y los ajustes.",
   "The mod moves to Mods/Removed for all regions. Saves and settings are kept.": "El mod se moverá a Mods/Removed para todas las regiones. Se conservarán las partidas y los ajustes.",
-  "Mod removed. Some files are still in use.": "Mod eliminado. Algunos archivos siguen en uso.",
   "Could not remove the mod. Close the game and check the package files.": "No se pudo eliminar el mod. Cierra el juego y comprueba los archivos del paquete.",
   "Disable %s first. It needs this mod.": "Desactiva primero %s, que necesita este mod.",
   "Author": "Autor",
@@ -86,7 +85,6 @@
   "Importing mod package…": "Importando paquete de mod…",
   "Install Sly 2 first (its game page).": "Instala Sly 2 primero (en su página de juego).",
   "Install Sly 3 first (its game page).": "Instala Sly 3 primero (en su página de juego).",
-  "Disable this mod in all regions": "Desactivar este mod en todas las regiones",
   "Select Europe or USA for Sly 3 first.": "Primero elige Europa o EE. UU. para Sly 3.",
   "Install the latest SlyForge SDK to manage these mods.": "Instala la última versión de SlyForge SDK para gestionar estos mods.",
   "SlyForge could not complete the request.": "SlyForge no pudo completar la operación.",

@@ -909,6 +909,8 @@
   "Unbound": "Unbound",
   "Uncapped": "Uncapped",
   "Uninstall": "Uninstall",
+  "Disable this mod in all regions": "Disable this mod in all regions",
+  "Mod removed. Some files are still in use.": "Mod removed. Some files are still in use.",
   "Uninstall %s?": "Uninstall %s?",
   "Unknown region": "Unknown region",
   "Unsupported address: %s": "Unsupported address: %s",

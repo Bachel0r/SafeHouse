@@ -909,6 +909,8 @@
   "Unbound": "未割り当て",
   "Uncapped": "無制限",
   "Uninstall": "アンインストール",
+  "Disable this mod in all regions": "すべての地域でこの MOD を無効にする",
+  "Mod removed. Some files are still in use.": "MODを削除しました。一部のファイルはまだ使用中です。",
   "Uninstall %s?": "%s をアンインストールしますか？",
   "Unknown region": "不明なリージョン",
   "Unsupported address: %s": "対応していないアドレス：%s",
