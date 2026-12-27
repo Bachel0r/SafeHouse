@@ -66,11 +66,19 @@ public:
 #endif
     }
     void releaseGraphics() { m_modCovers.clear(); }
+    bool processingImport() const {
+        return m_modImport.valid() || m_resources.busy() || m_sdk.busy() || m_refreshSdk;
+    }
     bool importing() const {
         return m_modPickerOpen || m_modImport.valid() || m_resources.active() || m_review.active() ||
                !m_dropped.empty() || (m_sdk.busy() && m_sdk.action()!=modsdk::Action::List);
     }
     void queueDrops(std::vector<std::string> files) {
+        // Review the loader first when both are dropped. A filename can
+        // only affect the order, never the manifest checks or permissions.
+        std::stable_partition(files.begin(),files.end(),[](const auto& file) {
+            return mods::archive_detail::asciiLower(cane::utf8(cane::path(file).filename()))=="shader-engine.sly3mod";
+        });
         for (auto& f:files) m_dropped.push_back(std::move(f));
     }
     static const char* dropHint() { return tr("Drop a .sly3mod file here or choose Import mod."); }
@@ -319,6 +327,11 @@ private:
         if (sly3()) {
             m_configEditor.draw(m_status);
             m_picker.draw(m_resources,shaderEnabled);
+            if (m_picker.saved) {
+                m_picker.saved=false;
+                m_status.clear();
+                refreshSelectedPack();
+            }
             if (m_resources.draw(modsDir(),shaderEnabled,m_status)) {
                 m_statusError=false;
                 scanPackages();
@@ -712,7 +725,7 @@ private:
             return;
         }
         if (key.empty()) return;
-        if (action != modsdk::Action::List) m_status.clear();
+        if (action != modsdk::Action::List) { m_status.clear(); m_statusError=false; }
         const bool regional = std::any_of(m_packages.begin(), m_packages.end(), [](const Pkg& p) { return p.regional; });
         m_sdk.start({action, modsDir(), regionName(key), std::move(id), std::move(archive), std::move(review),
                      std::move(digest), regional});
@@ -933,8 +946,7 @@ private:
         if (k.cover.empty()) k.cover = modsdk::sidecarCover(k.dir, k.id);
     }
 
-    void scanPackages() {
-        std::error_code ec;
+    void refreshSelectedPack() {
         m_activePack.reset();
         if (sly3()) {
             try {
@@ -944,6 +956,10 @@ private:
                     m_activePack=packsui::installed(modsDir(),packsui::portable(path.filename()));
             } catch (const std::exception& e) { m_statusError=true; m_status=resourceError(e); }
         }
+    }
+    void scanPackages() {
+        std::error_code ec;
+        refreshSelectedPack();
         m_packages.clear();
         m_refreshSdk = false;
         m_hasJetpack = false;

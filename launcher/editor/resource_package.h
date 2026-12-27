@@ -2,6 +2,7 @@
 // Data-only packages use the ordinary mod manifest and ZIP reader, but have
 // their own closed set of destinations. They can never install a guest module.
 #include "mod_archive.h"
+#include "resource_png.h"
 #include "../../platform/sha256.h"
 #include "../../platform/shader_packs.h"
 #include "../../platform/shader_source.h"
@@ -91,9 +92,12 @@ inline Info describe(const std::string& raw) {
     return result;
 }
 
-inline bool textureName(std::string_view name) {
-    auto number = [&](char sep) {
-        unsigned n = 0;
+struct Dimensions {
+    unsigned width=0, height=0;
+    bool operator==(const Dimensions&) const=default;
+};
+inline bool textureName(std::string_view name, Dimensions& dims) {
+    auto number = [&](char sep,unsigned& n) {
         const auto end = name.find(sep);
         if (end == name.npos || end == 0 || end > 4 || name.front() == '0') return false;
         const auto r = std::from_chars(name.data(), name.data() + end, n);
@@ -101,7 +105,8 @@ inline bool textureName(std::string_view name) {
         name.remove_prefix(end+1);
         return true;
     };
-    return number('x') && number('_') && name.size() == 20 && lowercaseHash(name.substr(0,16),16) && name.ends_with(".png");
+    return number('x',dims.width) && number('_',dims.height) && name.size() == 20 &&
+           lowercaseHash(name.substr(0,16),16) && name.ends_with(".png");
 }
 
 using Index = std::map<std::string,std::string>;
@@ -118,7 +123,8 @@ inline Index readIndex(const Info& info, const std::string& data) {
         require(end != src.npos && end > 66 && end <= 210 && src.substr(64,2) == "  " &&
                 lowercaseHash(src.substr(0,64)), "Invalid resource pack checksum line.");
         const std::string name(src.substr(66,end-66));
-        if (name.starts_with(textures) && textureName(std::string_view(name).substr(textures.size()))) {
+        Dimensions dims;
+        if (name.starts_with(textures) && textureName(std::string_view(name).substr(textures.size()),dims)) {
             ++colors;
         } else if (name.starts_with(layers) && name.ends_with(".png") &&
                    validName(name.substr(layers.size(),name.size()-layers.size()-4))) {
@@ -134,18 +140,42 @@ inline Index readIndex(const Info& info, const std::string& data) {
     return result;
 }
 
-inline void validateRules(const Info& info, const Index& index, const std::string& data) {
+using Paired = std::map<std::string,Dimensions>;
+inline void validateRules(const Info& info, const Index& index, const std::string& data, Paired& paired) {
     const auto doc = parse(data);
     const auto& rules = doc.at("materials");
     require(doc.at("format") == 1 && (!doc.contains("applyToReplacements") || doc.at("applyToReplacements").is_boolean()) &&
             rules.is_object() && rules.size() <= 32768, "Unsupported Materials.json.");
     std::set<std::string> used;
     for (const auto& [name, settings] : rules.items()) {
-        require(index.contains(info.resources()+"/Textures/"+name) && settings.is_object(), "Missing material texture.");
+        Dimensions dims;
+        require(textureName(name,dims) && index.contains(info.resources()+"/Textures/"+name) &&
+                settings.is_object(), "Missing material texture.");
+        const bool pair=settings.value("palettePair",false);
+        const auto source=settings.value("heightSource",std::string{});
+        require((source.empty() || (source=="luma" && !settings.contains("atlas"))) &&
+                (!pair || settings.contains("atlas")), "Invalid material source.");
+        for (const auto& [key,v]:settings.items()) {
+            if (key=="atlas" || key=="heightSource" || key=="palettePair") continue;
+            require(v.is_number(),"Invalid material parameter.");
+            const auto num=v.get<double>();
+            require((key=="roughness" && num>=0.07 && num<=1) ||
+                    (key=="metallic" && num>=0 && num<=1) ||
+                    (key=="normalScale" && num>=0 && num<=2) ||
+                    (key=="emission" && num>=0 && num<=4) ||
+                    (key=="grain" && num>=0 && num<=0.15 && (!num || !source.empty())) ||
+                    (key=="heightScale" && num>=0 && num<=(pair?0.12:0.05) &&
+                        (!num || !source.empty() || settings.contains("atlas"))), "Unsupported material parameter.");
+        }
         if (auto at = settings.find("atlas"); at != settings.end()) {
             const auto key = at->get<std::string>();
             require(validName(key) && index.contains(info.resources()+"/Materials/"+key+".png"), "Missing material atlas.");
             used.insert(key);
+            if (pair) {
+                const Dimensions size{dims.width*8,dims.height*8};
+                auto result=paired.emplace(info.resources()+"/Materials/"+key+".png",size);
+                require(result.first->second==size,"Incompatible palette atlas.");
+            }
         }
     }
     require(used.size() == info.materials, "Unreferenced material atlas.");
@@ -165,6 +195,7 @@ struct Package {
     Info info;
     std::string checksums;
     Index index;
+    Paired paired;
 };
 inline Package inspect(zip::Contents& contents) {
     Package p;
@@ -187,7 +218,7 @@ inline Package inspect(zip::Contents& contents) {
         require(digest(data) == p.index.at(name), "Resource metadata checksum failed.");
         if (shader) {
             require(packs::source(data).find("sfShade") != std::string::npos, "Missing shader entry point.");
-        } else validateRules(p.info,p.index,data);
+        } else validateRules(p.info,p.index,data,p.paired);
     }
     return p;
 }
@@ -195,7 +226,7 @@ inline Package inspect(zip::Contents& contents) {
 struct Progress {
     std::atomic<bool> cancel{false};
     std::atomic<uint64_t> bytes{0}, total{0};
-    std::atomic<unsigned> files{0};
+    std::atomic<unsigned> files{0}, fileCount{0};
     enum class Phase { Checking, Extracting, Installing };
     std::atomic<Phase> phase{Phase::Checking};
     void check() const { require(!cancel, "Cancelled"); }
@@ -206,29 +237,29 @@ struct Output {
     std::ofstream out;
     uint64_t expected, written = 0;
     Sha256 hash;
-    unsigned char header[33]{};
+    bool image=false;
+    PngStream png;
 
     static size_t write(void* ctx, mz_uint64 offset, const void* data, size_t size) {
         auto& self = *static_cast<Output*>(ctx);
         if (self.progress.cancel || self.written != offset || size > self.expected-self.written) return 0;
-        if (offset < sizeof(self.header))
-            std::memcpy(self.header+offset,data,std::min(size,sizeof(self.header)-size_t(offset)));
+        if (self.image && !self.png.feed(static_cast<const unsigned char*>(data),size)) return 0;
         if (!self.out.write(static_cast<const char*>(data),std::streamsize(size))) return 0;
         self.hash.update(data,size);
         self.written += size;
         self.progress.bytes += size;
         return size;
     }
-    bool png(bool atlas) const {
-        auto be32 = [](const unsigned char* b) {
-            return (uint32_t(b[0])<<24) | (uint32_t(b[1])<<16) | (uint32_t(b[2])<<8) | uint32_t(b[3]);
-        };
-        const auto w = be32(header+16), h = be32(header+20);
-        return written > 33 && !std::memcmp(header,"\x89PNG\r\n\x1a\n",8) && be32(header+8)==13 &&
-               !std::memcmp(header+12,"IHDR",4) && w && h && w<=8192 && h<=8192 &&
-               (!atlas || (!(w%2) && !(h%2))) && header[24]==8 &&
-               (header[25]==6 || (!atlas && header[25]==2)) && !header[26] && !header[27] &&
-               !header[28] && mz_crc32(0, header+12,17)==be32(header+29);
+    bool validImage(const std::string& name, const Paired& paired) const {
+        if (!png.complete()) return false;
+        if (name.find("/Materials/")!=name.npos) {
+            const auto match=paired.find(name);
+            return png.alpha && !(png.width%2) && !(png.height%2) &&
+                   (match==paired.end() || match->second==Dimensions{png.width,png.height});
+        }
+        Dimensions dims;
+        return textureName(std::string_view(name).substr(name.find_last_of('/')+1),dims) &&
+               dims.width*png.height==dims.height*png.width;
     }
 };
 
@@ -243,10 +274,11 @@ inline void extract(zip::Contents& c, const Package& p, const fs::path& stage, P
     config::safePath(folder/"Textures");
     if (p.info.materials) config::safePath(folder/"Materials");
     if (!p.info.preset.empty()) config::safePath(stage/p.info.shader());
-    progress.phase = Progress::Phase::Extracting;
     progress.bytes = 0;
     progress.files = 0;
+    progress.fileCount = unsigned(p.index.size());
     progress.total = c.total - p.checksums.size() - c.manifest.size();
+    progress.phase = Progress::Phase::Extracting;
     for (const auto& file : c.entries) {
         progress.check();
         const auto name = portable(file.path);
@@ -257,13 +289,13 @@ inline void extract(zip::Contents& c, const Package& p, const fs::path& stage, P
         require(!fs::exists(fs::symlink_status(path)) && mz_zip_reader_file_stat(reader,file.index,&stat),
                 "Resource path is already occupied.");
         Output target{progress, std::ofstream(path,std::ios::binary),stat.m_uncomp_size};
+        target.image=name.ends_with(".png");
         const bool ok = target.out && mz_zip_reader_extract_to_callback(reader,file.index,Output::write,&target,0);
         target.out.close();
         progress.check();
         require(ok && target.out && target.written == target.expected && target.hash.hex() == checksum,
                 "Could not write or verify a resource file. Check free space and the package.");
-        if (name.ends_with(".png"))
-            require(target.png(name.find("/Materials/") != name.npos), "Unsupported PNG in resource pack.");
+        if (target.image) require(target.validImage(name,p.paired), "Unsupported PNG in resource pack.");
         ++progress.files;
     }
     config::writeAtomic(folder/kManifestName,c.manifest);

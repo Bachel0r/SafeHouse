@@ -110,10 +110,11 @@ inline void verifyInstalled(const fs::path& root, const Info& info, Progress& pr
     entries.emplace(info.resources()+"/"+kManifestName,info.identity);
     entries.emplace(info.resources()+"/"+indexName,info.indexHash);
     if (!info.preset.empty()) entries.emplace(info.shader()+"/.resource-owner",digest(info.identity));
-    progress.phase=Progress::Phase::Checking;
     progress.files=0;
+    progress.fileCount=unsigned(entries.size());
     progress.bytes=0;
     progress.total=0;
+    progress.phase=Progress::Phase::Checking;
     auto visit=[&](const fs::path& base) {
         config::safePath(base);
         require(packs::plain(base,true),changed);
@@ -127,7 +128,9 @@ inline void verifyInstalled(const fs::path& root, const Info& info, Progress& pr
             auto it=entries.find(portable(path.lexically_relative(root)));
             require(it!=entries.end() && packs::plain(path,false) && fs::hard_link_count(path)==1 &&
                     fs::file_size(path)<=layerLimit,changed);
-            require(hashFile(path,[&]{return progress.cancel.load();})==it->second,changed);
+            const auto signature=hashFile(path,[&]{return progress.cancel.load();});
+            progress.check();
+            require(signature==it->second,changed);
             entries.erase(it);
             ++progress.files;
         }
@@ -145,6 +148,7 @@ struct Transaction {
         fs::path from, to;
         std::string owner;
         bool shader;
+        bool preference = false;
     };
     fs::path root, stage, journal;
     Json plan;
@@ -169,11 +173,26 @@ struct Transaction {
             moves.push_back({a/"ResourcePacks"/id,b/"ResourcePacks"/id,owner,false});
             if (!preset.empty()) moves.push_back({a/"ShaderPacks"/preset,b/"ShaderPacks"/preset,owner,true});
         };
+        // Retire changed preferences before a preset with the same id can
+        // become visible. Publish the user's choices last, under the same
+        // journal as the files. A restart can reverse either half.
+        std::vector<Move> settings;
+        for (const char* name : {"resource-pack.json","shader-engine.json"}) {
+            if (!plan.contains(name)) continue;
+            const auto priorHash=plan.at(name).at("before").get<std::string>();
+            const auto nextHash=plan.at(name).at("after").get<std::string>();
+            require((priorHash.empty() || lowercaseHash(priorHash)) && lowercaseHash(nextHash),
+                    "Invalid pack settings receipt.");
+            const auto live=root/".slyforge"/name;
+            if (!priorHash.empty()) moves.push_back({live,stage/"old"/name,priorHash,false,true});
+            settings.push_back({stage/"choices"/name,live,nextHash,false,true});
+        }
         if (!prev.empty() && op!=int(Action::Restore)) pair(prior,stage/"discard",prev);
         if (!before.empty()) pair(root,stage/"old",before);
         if (op==int(Action::Install)) pair(stage/"new",root,after);
         if (op==int(Action::Restore)) pair(prior,root,prev);
         if (!before.empty() && op!=int(Action::Remove)) pair(stage/"old",prior,before);
+        moves.insert(moves.end(),settings.begin(),settings.end());
     }
 
     static void move(const Move& m, bool reverse) {
@@ -181,10 +200,11 @@ struct Transaction {
         const auto& to=reverse?m.from:m.to;
         config::safePath(from.parent_path());
         config::safePath(to.parent_path());
-        const auto& present=reverse && !occupied(from) ? to : from;
+        const auto& present=reverse && occupied(to) ? to : from;
         config::safePath(present);
-        require(packs::plain(present,true) && (m.shader ? receipt(present/".resource-owner",64) :
-                digest(receipt(present/kManifestName,metadataLimit)))==m.owner,changed);
+        if (m.preference) require(digest(receipt(present,512))==m.owner,changed);
+        else require(packs::plain(present,true) && (m.shader ? receipt(present/".resource-owner",64) :
+                       digest(receipt(present/kManifestName,metadataLimit)))==m.owner,changed);
         if (present==to) return; // stopped after recording the step, before the rename
         require(!occupied(to),"This folder already contains a different pack.");
         fs::rename(from,to);
@@ -203,15 +223,22 @@ struct Transaction {
         }
         require(fs::remove(journal),"Could not clear the resource installation journal.");
     }
-    void commit() {
+    bool safeToClean = false;
+    template<class Verify>
+    void commit(Verify verify) {
         try {
             for (size_t i=0;i<moves.size();++i) {
                 record(i+1);
                 move(moves[i],false);
             }
+            verify();
             require(fs::remove(journal),"Could not commit the resource pack.");
+            safeToClean=true;
         } catch (...) {
-            if (occupied(journal)) undo();
+            if (plan.contains("pending")) {
+                undo();
+                safeToClean=true;
+            }
             throw;
         }
     }
@@ -236,7 +263,36 @@ inline bool same(const std::optional<Info>& a,const std::optional<Info>& b) {
     return (!a && !b) || (a && b && a->identity==b->identity);
 }
 
-inline void apply(const fs::path& mods,const Review& r,Progress& progress) {
+inline void verifyCurrent(const fs::path& mods,const Info& info,Progress& progress) {
+    const auto root=absoluteRoot(mods);
+    FileLock lock(lockPath(root));
+    recoverLocked(root);
+    require(same(installed(root,info.id),info),changed);
+    verifyInstalled(root,info,progress);
+}
+
+inline void stageChoice(Json& plan,const fs::path& root,const fs::path& stage,
+                        bool resources,const std::string& id,bool enable) {
+    if (id.empty()) return;
+    packs::Library lib;
+    lib.root=root;
+    lib.resources=resources;
+    const auto path=lib.preferences();
+    const auto name=portable(path.filename());
+    const bool exists=occupied(path);
+    const auto old=exists?receipt(path,512):std::string{};
+    const auto selected=lib.selection().id;
+    auto doc=exists?parse(old):Json::object();
+    if (exists) require(doc.at("selected")==selected,changed);
+    if (enable ? selected==id : selected!=id) return;
+    doc["selected"]=enable?id:std::string{};
+    const auto data=doc.dump();
+    require(data.size()<=512,"Invalid shader choice.");
+    config::writeAtomic(needFolder(stage,"choices")/name,data);
+    plan[name]={{"before",exists?digest(old):""},{"after",digest(data)}};
+}
+
+inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool textures=true,bool shader=false) {
     require(validName(r.info.id) && !r.same,"Review this pack again.");
     auto dir=fs::absolute(mods).lexically_normal();
     if (!occupied(dir)) {
@@ -259,7 +315,6 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress) {
         require(same(actual,expected),changed);
         if (actual) {
             require(actual->preset==r.info.preset,changed);
-            verifyInstalled(where,*actual,progress);
         } else require(r.info.preset.empty() || !occupied(where/r.info.shader()),"This folder already contains a different pack.");
     };
     check(root,r.current);
@@ -278,36 +333,31 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress) {
         checkSpace(root,r.bytes);
         extract(contents,pack,needFolder(stage,"new"),progress);
     }
+    // Nothing from the installed pack may be deleted on the strength of a
+    // check performed before a potentially long extraction. Verify retained
+    // folders now, and the ones due to be discarded after moving them.
+    const bool remove=r.action==Action::Remove;
+    if (r.current && !remove) verifyInstalled(root,*r.current,progress);
+    if (r.previous && r.action==Action::Restore) verifyInstalled(prev,*r.previous,progress);
     progress.check();
+    Json plan={{"id",r.info.id},{"preset",r.info.preset},{"action",int(r.action)},
+               {"stage",portable(stage.filename())},{"new",r.info.identity},
+               {"current",r.current?r.current->identity:""},{"previous",r.previous?r.previous->identity:""}};
+    stageChoice(plan,root,stage,true,r.info.id,textures && !remove);
+    stageChoice(plan,root,stage,false,r.info.preset,shader && !remove);
+    Transaction t(root,std::move(plan));
     progress.phase=Progress::Phase::Installing;
-    Transaction t(root,{{"id",r.info.id},{"preset",r.info.preset},{"action",int(r.action)},
-                         {"stage",portable(stage.filename())},{"new",r.info.identity},
-                         {"current",r.current?r.current->identity:""},{"previous",r.previous?r.previous->identity:""}});
     try {
-        t.commit();
+        t.commit([&]{
+            if (r.previous && r.action!=Action::Restore) verifyInstalled(stage/"discard",*r.previous,progress);
+            if (r.current && remove) verifyInstalled(stage/"old",*r.current,progress);
+            progress.check();
+            progress.phase=Progress::Phase::Installing;
+        });
     } catch (...) {
-        // Keep the staged backup until recovery if Windows still holds a file.
-        if (occupied(t.journal)) staging.path.clear();
+        // An unreadable or missing journal is not proof of a clean rollback.
+        if (!t.safeToClean) staging.path.clear();
         throw;
     }
-}
-
-inline void select(const fs::path& root,const Review& review,bool textures,bool shader) {
-    packs::Library lib;
-    lib.root=root;
-    lib.resources=true;
-    const auto& pack=review.info;
-    const bool remove=review.action==Action::Remove;
-    auto change=[&](const std::string& id, bool enable) {
-        if (id.empty()) return;
-        auto choice=lib.selection();
-        if (enable && !remove) choice.id=id;
-        else if (choice.id==id) choice.id.clear();
-        else return;
-        lib.save(choice);
-    };
-    change(pack.id,textures);
-    lib.resources=false;
-    change(pack.preset,shader);
 }
 } // namespace cane::mods::resource

@@ -15,7 +15,7 @@ class PackPicker {
     bool ready = false;
     std::map<std::string,packsui::Info> managed;
     std::set<std::string> backups;
-    std::string shaderChoice;
+    std::string shaderChoice, originalShader;
     bool shaderChanged = false;
     void refresh(bool reload) {
         try {
@@ -34,7 +34,7 @@ class PackPicker {
                 }
                 slyforge::packs::Library effects;
                 effects.root=lib.root;
-                shaderChoice=effects.selection().id;
+                originalShader=shaderChoice=effects.selection().id;
                 shaderChanged=false;
             }
             error.clear();
@@ -42,6 +42,7 @@ class PackPicker {
         } catch (const std::exception& e) { error=e.what(); }
     }
 public:
+    bool saved=false;
     void open(const std::filesystem::path& mods, const std::filesystem::path& pkg={}) {
         using namespace slyforge::packs;
         lib={};
@@ -98,6 +99,7 @@ public:
             ImGui::PushID(id.empty()?"##disabled":id.c_str());
             if(ImGui::Selectable(name.c_str(),id==draft.id,0,{0,px(24)}) && draft.id!=id) {
                 draft.id=id;
+                shaderChoice=originalShader;
                 shaderChanged=false;
             }
             if (ImGui::IsItemFocused() && GImGui->NavJustMovedToId)
@@ -170,6 +172,7 @@ public:
                     choice.id=shaderChoice;
                     effects.save(choice);
                 }
+                saved=true;
                 ImGui::CloseCurrentPopup();
             } catch(const std::exception& e) { error=e.what(); }
         }

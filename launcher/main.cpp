@@ -900,7 +900,14 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         glClearColor(ui::vec(ui::color::bg).x, ui::vec(ui::color::bg).y, ui::vec(ui::color::bg).z, 1);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        if (fixture && ++frames >= 10 + 4 * static_cast<int>(fixture->nav.size()) + 2 * static_cast<int>(fixture->pointer.size()) && glfwGetTime() >= fixture->delay) {
+        // A live drop fixture should finish at the next user decision, or
+        // after the transaction, never by cancelling a large import on exit.
+        bool processing = false;
+#ifdef CANE_LAUNCHER_EDITOR
+        processing = fixture && fixture->live && shell.view == ui::View::Mods && sly3Mods.processingImport();
+        if (processing) glfwWaitEventsTimeout(0.01);
+#endif
+        if (fixture && ++frames >= 10 + 4 * static_cast<int>(fixture->nav.size()) + 2 * static_cast<int>(fixture->pointer.size()) && glfwGetTime() >= fixture->delay && !processing) {
             screenshot(fw, fh, screenshotPath);
             if (!fixture->layoutPath.empty()) dumpLayout(cane::path(fixture->layoutPath), focus, shell);
             glfwSetWindowShouldClose(window, true);

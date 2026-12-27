@@ -73,6 +73,18 @@ void resourcePackages(const World& world) {
         w.refused("resource allowlist",zipOf(invalid),[&]{inspect();});
     }
     auto broken=makeResources("1.0.0");
+    const auto& pngBytes=broken.front().data;
+    res::PngStream split;
+    bool valid=true;
+    for (unsigned char c:pngBytes) valid=valid && split.feed(&c,1);
+    check(valid && split.complete() && split.width==4 && split.height==4,"bytewise PNG validation");
+    res::PngStream bad;
+    auto corrupt=pngBytes;
+    corrupt.back()^=1;
+    check(!bad.feed(reinterpret_cast<const unsigned char*>(corrupt.data()),corrupt.size()),"corrupt PNG trailer");
+    res::PngStream shortFile;
+    check(shortFile.feed(reinterpret_cast<const unsigned char*>(pngBytes.data()),pngBytes.size()-1) &&
+          !shortFile.complete(),"truncated PNG");
     broken[1].data[0]^=1;
     write(w.archive,zipOf(broken));
     rejected([&]{run(v1);},"resource file hash failed");
@@ -88,11 +100,10 @@ void resourcePackages(const World& world) {
     run(v1);
     check(fs::exists(texture) && fs::exists(script) && !fs::exists(root/"Packages/brick"),"pack destinations");
     check(inspect().same && inspect("USA").same,"same version detected");
-    res::select(root,v1,true,false);
     slyforge::packs::Library effects;
     effects.root=root;
     check(slyforge::packs::selectedResources(root)==live && effects.selection().id.empty(),"standalone texture choice");
-    res::select(root,v1,true,true);
+    effects.save({"evening",false,1,136,42});
     check(effects.selection().id=="evening","shader choice");
     const auto original=read(texture);
     const auto update=make("1.1.0");
@@ -100,11 +111,21 @@ void resourcePackages(const World& world) {
     rejected([&]{run(update);},"edited folder must survive update");
     check(read(live/"extra.txt")=="user" && read(texture)==original,"unmanaged files preserved");
     fs::remove(live/"extra.txt");
+    const auto saved=read(effects.preferences());
+    write(effects.preferences(),"{");
+    rejected([&]{run(update);},"invalid shader preference must not publish the new shader");
+    check(res::installed(root,"brick")->version=="1.0.0" && read(effects.preferences())=="{","failed update changed data");
+    write(effects.preferences(),saved);
     run(update);
+    const auto withoutShader=effects.selection();
+    check(withoutShader.id.empty() && withoutShader.parallax==136 && withoutShader.pbr==42 && withoutShader.paths==1,
+          "unapproved updated shader inactive, other settings retained");
     const auto prev=res::backup(root,"brick");
     check(res::installed(root,"brick")->version=="1.1.0" && res::installed(prev,"brick")->version=="1.0.0",
           "updated with rollback copy");
-    run(res::reviewChange(root,"brick",res::Action::Restore));
+    res::Progress restoreProgress;
+    res::apply(root,res::reviewChange(root,"brick",res::Action::Restore),restoreProgress,true,true);
+    check(effects.selection().id=="evening","restored preset explicitly selected");
     check(res::installed(root,"brick")->version=="1.0.0" && res::installed(prev,"brick")->version=="1.1.0",
           "rollback restored pack and shader");
 
@@ -126,11 +147,13 @@ void resourcePackages(const World& world) {
     auto remove=res::reviewChange(root,"brick",res::Action::Remove);
     auto edited=read(script);
     write(script,edited+"//edited");
+    res::Progress again;
+    rejected([&]{res::verifyCurrent(root,v1.info,again);},"same version must not mask a changed preset");
     rejected([&]{run(remove);},"user shader change must survive removal");
-    check(read(script)==edited+"//edited" && read(texture)==original,"edited shader was overwritten");
+    check(read(script)==edited+"//edited" && read(texture)==original && effects.selection().id=="evening" &&
+          slyforge::packs::selectedResources(root)==live,"failed removal changed files or selections");
     write(script,edited);
     run(remove);
-    res::select(root,remove,false,false);
     check(!fs::exists(live) && !fs::exists(shader) && !res::installed(prev,"brick") &&
           slyforge::packs::selectedResources(root).empty() && effects.selection().id.empty(),"managed removal and deselection");
     write(script,"local shader");

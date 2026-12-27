@@ -5,6 +5,7 @@
 #include "../../platform/shader_text.h"
 
 #include <chrono>
+#include <cmath>
 #include <future>
 #include <memory>
 
@@ -14,6 +15,7 @@ namespace packsui = mods::resource;
 inline std::string resourceError(const std::exception& e) {
     const std::string_view reason=e.what();
     if (reason=="Cancelled") return tr("Cancelled");
+    if (reason=="Select a newer pack version.") return tr("Choose a newer version of this resource pack.");
     if (reason==packsui::changed) return tr("The resource pack was changed. Your files have been kept.");
     if (reason=="This folder already contains a different pack.") return tr("This folder already contains a different pack.");
     if (reason=="Not enough free space for this resource pack.") return tr("Not enough free space for this resource pack.");
@@ -31,6 +33,8 @@ inline bool supportsPackShaders() {
 inline void resourceDependency(const packsui::Info& info,bool enabled) {
     if (!modguest::supported())
         textWrapped(tr("HD textures only. This build cannot load materials or shaders."),fonts().body,color::warning);
+    else if (!info.preset.empty() && !supportsPackShaders())
+        textWrapped(tr("HD textures and materials work here. The included shader requires SafeHouse for Windows."),fonts().body,color::text2);
     else if (!info.preset.empty()) {
         const auto preset=slyforge::packs::title(info.preset);
         const char* message=supportsPackShaders() && enabled ? tr("The shader is available under Shaders.") :
@@ -62,6 +66,12 @@ public:
             lib.resources=true;
             textures=lib.selection().id==review.info.id;
         }
+        if (review.same) {
+            progress=std::make_shared<Progress>();
+            worker=std::async(std::launch::async,[mods,info=review.info,p=progress] {
+                packsui::verifyCurrent(mods,info,*p);
+            });
+        }
         item=std::move(review);
         error.clear();
         pending=true;
@@ -85,9 +95,11 @@ public:
         if (busy() && worker.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
             try {
                 worker.get();
-                status=remove?tr("Resource pack removed."):restore?tr("Previous version restored."):
-                    tr("Resource pack installed. Restart Sly 3 to apply changes.");
-                done=dismiss=true;
+                if (!r.same) {
+                    status=remove?tr("Resource pack removed."):restore?tr("Previous version restored."):
+                        tr("Resource pack installed. Restart Sly 3 to apply changes.");
+                    done=dismiss=true;
+                }
             } catch (const std::exception& e) {
                 error=resourceError(e);
             }
@@ -106,7 +118,7 @@ public:
         gap(5);
         textWrapped(trf("%u textures · %u material maps",info.textures,info.materials).c_str(),fonts().body,color::text);
         if (!remove && !restore && !r.same) {
-            const auto space=trf("%.2f GB",double(r.bytes)/(1ull<<30));
+            const auto space=trf("%.2f GB",std::ceil(double(r.bytes+(16ull<<20))/1.e7)/100.);
             caption(trf("Required space: %s",space.c_str()).c_str(),color::text2);
         }
         gap(8);
@@ -115,18 +127,21 @@ public:
         } else if (busy()) {
             const auto phase=progress->phase.load();
             const auto total=progress->total.load();
-            textWrapped(phase==Progress::Phase::Installing ? tr("Finishing installation…") :
+            textWrapped(r.same ? tr("Checking the installed version…") :
+                        phase==Progress::Phase::Installing ? tr("Finishing installation…") :
                         phase==Progress::Phase::Checking ? tr("Checking files…") : tr("Installing textures…"),fonts().tab,color::text);
-            if (total && phase==Progress::Phase::Extracting) {
-                const auto fraction=std::min(1.0,double(progress->bytes.load())/double(total));
+            const auto files=progress->fileCount.load();
+            if (files && phase!=Progress::Phase::Installing) {
+                const auto fraction=std::min(1.0, total ? double(progress->bytes.load())/double(total) :
+                                                        double(progress->files.load())/double(files));
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram,vec(color::cta));
                 ImGui::ProgressBar(float(fraction),{-1,px(12)},"");
                 ImGui::PopStyleColor();
                 char percent[64];
                 std::snprintf(percent,sizeof percent,"%.1f%%     %u / %u",fraction*100.0,
-                    progress->files.load(),info.textures+info.materials+unsigned(!info.preset.empty())+unsigned(info.materials>0));
+                    progress->files.load(),files);
                 caption(percent,color::text);
-            } else if (phase==Progress::Phase::Checking) caption(std::to_string(progress->files.load()).c_str());
+            }
         } else if (remove) {
             textWrapped(tr("Only this resource pack, its included shader and its backup will be removed."),fonts().body,color::warning);
         } else if (r.same) {
@@ -154,8 +169,7 @@ public:
                 if (button(action,remove?Tone::Danger:Tone::Primary,{width,0}) && !dismiss) {
                     progress=std::make_shared<Progress>();
                     worker=std::async(std::launch::async,[mods,review=r,p=progress,use=textures,effect=shader&&enabled] {
-                        packsui::apply(mods,review,*p);
-                        packsui::select(mods,review,use,effect);
+                        packsui::apply(mods,review,*p,use,effect);
                     });
                 }
             }
