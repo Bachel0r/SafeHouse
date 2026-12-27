@@ -14,6 +14,7 @@
 #include "xfphys.h"
 #include "carry.h"
 #include "actor.h"
+#include "vehicle_host.h"
 
 #include <charconv>
 #include <cfloat>
@@ -281,6 +282,15 @@ void FillAloDzResponse(ALO* p, DZ* pdz, DZENT* pent, int grf, int k)
     (void)grf;
     SOST* ps = Psost(p);
     if (!ps) return;
+    // A modded RC car keeps its small source mass even with a full-size body.
+    // A player walking into the sloped bumper must still be blocked, but must
+    // not lift the parked car. Leave the opposite response and joints intact.
+    if (p->Cid() == 0x55 && pent->pxp && pent->pxp->xpk != 11 &&
+        sly3::FModVehicleParkingBrake(p, pent->pxp->axpd[1 - k].paloRoot))
+    {
+        pent->advLin[k] = pent->advAng[k] = glm::vec3(0.f);
+        return;
+    }
     glm::vec3 v = pent->normal;
     if (k) v = v * -1.0f;
     if (ps->cnstrLin.kind != 3) pent->advLin[k] = DvAloImpulse(p, v);

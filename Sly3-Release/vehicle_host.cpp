@@ -1296,6 +1296,26 @@ bool FModVehicleDriverActive(const SW* world, const LO* vehicle)
     return SpawnSourceForVehicle(world, vehicle) && s_spawn.previous && PloPoCurrent(const_cast<SW*>(world)) == vehicle;
 }
 
+bool FModVehicleParkingBrake(LO* vehicle, LO* other)
+{
+    if (vehicle != s_spawn.car || !other || s_spawn.previous || s_spawn.exiting || s_spawn.sinkUntil > 0.f ||
+        !SpawnSourceForVehicle(g_psw, vehicle) || other != PloPoCurrent(g_psw) ||
+        !dynamic_cast<const ACTOR*>(PstepFromLo(other))) return false;
+    const auto* actor = Psost(static_cast<ALO*>(other));
+    const auto* car = Pvehicle(vehicle);
+    if (!actor || actor->cnstrLin.kind != 0 || !(actor->m > 0.f) ||
+        !car || !car->rc.on || car->rc.mode != 0 || car->drive != 0.f) return false;
+
+    // Match the solver's sleep tolerances using the velocity before contact.
+    // The parking brake must never arrest a moving exit or a falling chassis.
+    const auto* state = Psost(static_cast<ALO*>(vehicle));
+    if (!state || glm::dot(state->v, state->v) > 25.f || glm::dot(state->w, state->w) > .0025f) return false;
+    int grounded = 0;
+    for (const auto& wheel : car->wheels)
+        if (BestVehicleContact(wheel) && ++grounded >= 2) return true;
+    return false;
+}
+
 bool FModVehicleTouchesCoin(const SW* world, LO* vehicle, const glm::vec3& center, float radius)
 {
     if (!FModVehicleDriverActive(world, vehicle)) return false;
@@ -1432,6 +1452,7 @@ const ModVehicleSpawnSource* SpawnSourceForVehicle(const SW*, const LO*) { retur
 LO* PloModVehicleSpawned(const SW*) { return nullptr; }
 LO* PloModVehicleDriver(const SW*) { return nullptr; }
 bool FModVehicleDriverActive(const SW*, const LO*) { return false; }
+bool FModVehicleParkingBrake(LO*, LO*) { return false; }
 bool FModVehicleTouchesCoin(const SW*, LO*, const glm::vec3&, float) { return false; }
 bool FModVehicleExitPosition(SW*, LO*, glm::vec3&) { return false; }
 }
