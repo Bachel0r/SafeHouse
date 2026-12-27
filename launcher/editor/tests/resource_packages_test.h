@@ -229,6 +229,102 @@ void resourcePackages(const World& world) {
     run(remove);
     check(!fs::exists(live) && !fs::exists(shader) && !res::installed(prev,"brick") &&
           slyforge::packs::selectedResources(root).empty() && effects.selection().id.empty(),"managed removal and deselection");
+
+    // Stop at the real commit boundary, before the worker gets to cleanup.
+    // The launcher must not undo the committed move or scan retired files.
+    auto stopAfterCommit=[&](const res::Review& r) {
+        const auto scratch=res::zip::stagingDirectory(res::store(root));
+        for (auto key:{"old","discard"}) {
+            fs::create_directories(scratch/key/"ResourcePacks");
+            fs::create_directories(scratch/key/"ShaderPacks");
+        }
+        res::Progress progress;
+        const bool updating=r.action==res::Action::Install;
+        if (updating) {
+            res::zip::Contents c;
+            res::zip::open(c,r.source);
+            write(scratch/".receiving",r.info.identity);
+            res::extract(c,res::inspect(c),scratch/"new",progress);
+        }
+        res::Json plan={{"id",r.info.id},{"preset",r.info.preset},{"stage",scratch.filename().string()},
+                        {"action",int(r.action)},{"current",r.current->identity},{"new",r.info.identity},
+                        {"previous",r.previous->identity}};
+        res::stageChoice(plan,root,scratch,true,r.info.id,updating);
+        res::Transaction tx(root,plan);
+        tx.commit([&]{
+            res::verifyInstalled(scratch/"discard",*r.previous,progress);
+            if (!updating) res::verifyInstalled(scratch/"old",*r.current,progress);
+        });
+        progress.phase=res::Progress::Phase::Installing;
+        progress.cancel=true;
+        rejected([&]{res::cleanCommitted(tx,progress);},"interrupted cleanup");
+        check(progress.phase==res::Progress::Phase::Checking && progress.fileCount>0,
+              "cleanup must expose progress after commit");
+        res::recover(root);
+        check(fs::exists(scratch/".committed") && !fs::exists(tx.journal) &&
+              fs::exists(scratch/"discard"/texture.lexically_relative(root)),"committed cleanup was not deferred");
+        return scratch;
+    };
+    run(make("2.0.0"));
+    run(make("2.1.0"));
+    const auto latest=make("2.2.0");
+    const auto upgrade=stopAfterCommit(latest);
+    const auto retired=upgrade/"discard"/texture.lexically_relative(root);
+    const auto sums=upgrade/"discard"/"ResourcePacks/brick/SHA256SUMS";
+    const auto correct=read(sums);
+    const auto marker=upgrade/".committed";
+    const auto committed=read(marker);
+    auto wrong=res::Json::parse(committed);
+    wrong["stage"]=stage.filename().string();
+    write(marker,wrong.dump());
+    res::verifyCurrent(root,latest.info,again);
+    check(fs::exists(retired),"cleanup trusted a different stage");
+    write(marker,committed);
+    write(sums,correct+"changed");
+    res::verifyCurrent(root,latest.info,again);
+    check(fs::exists(retired) && read(sums)==correct+"changed","cleanup trusted a changed index");
+    write(sums,correct);
+    fs::remove(retired); // an earlier cleanup already removed one file
+#ifdef _WIN32
+    // Keep the last indexed file readable, but deny delete sharing. Retrying
+    // must tolerate all preceding entries having already been reclaimed.
+    const auto lockedPath=upgrade/"discard"/script.lexically_relative(root);
+    const auto held=CreateFileW(lockedPath.c_str(),GENERIC_READ,FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if (held==INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot hold the retired shader.");
+    res::verifyCurrent(root,latest.info,again);
+    CloseHandle(held);
+    check(read(marker)==committed && read(sums)==correct && fs::exists(lockedPath) &&
+          !fs::exists(upgrade/"discard/ResourcePacks/brick/Materials/rough.png"),
+          "a locked retired file lost its cleanup receipt");
+#endif
+    res::verifyCurrent(root,latest.info,again);
+    check(!fs::exists(upgrade) && res::installed(root,"brick")->version=="2.2.0" &&
+          res::installed(prev,"brick")->version=="2.1.0","cleanup of retired backup affected a kept version");
+
+    const auto removed=stopAfterCommit(res::reviewChange(root,"brick",res::Action::Remove));
+    const auto old=removed/"old";
+    const auto editedScript=old/script.lexically_relative(root);
+    const auto foreign=old/"ResourcePacks/brick/personal.slyn";
+    const auto linked=removed/"discard"/texture.lexically_relative(root);
+    const auto symbolic=old/"ResourcePacks/brick/Materials/rough.png";
+    const auto external=folder/"external.png";
+    write(editedScript,"player edit");
+    write(foreign,"private");
+    std::error_code linkError,symlinkError;
+    fs::create_hard_link(linked,folder/"linked.png",linkError);
+    fs::rename(symbolic,external);
+    fs::create_symlink(external,symbolic,symlinkError);
+    const auto restart=make("3.0.0");
+    check(res::retryPossible(root,restart.info) && !fs::exists(live),"committed removal space not reclaimable");
+    run(restart);
+    check(read(editedScript)=="player edit" && read(foreign)=="private" &&
+          fs::exists(external) && (symlinkError || fs::is_symlink(symbolic)) &&
+          (linkError || fs::exists(linked)) && !fs::exists(old/texture.lexically_relative(root)) &&
+          !fs::exists(removed/"discard"/script.lexically_relative(root)) &&
+          !fs::exists(removed/".committed") && res::installed(root,"brick")->version=="3.0.0",
+          "cleanup must remove only matching files from both retired versions");
+    run(res::reviewChange(root,"brick",res::Action::Remove));
     write(script,"local shader");
     rejected([&]{make("1.0.0");},"conflicting shader");
     run(make("1.0.0",false));

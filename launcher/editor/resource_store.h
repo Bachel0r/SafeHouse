@@ -68,10 +68,15 @@ inline bool hasSpace(fs::path dir, uint64_t bytes) {
 }
 constexpr auto noSpace="Not enough free space for this resource pack.";
 
+inline bool stageName(std::string_view name) {
+    return name.starts_with(".import-") && name.size()>8 && name.size()<64 &&
+           name.find_first_not_of("0123456789-",8)==name.npos;
+}
+inline bool committedStage(const fs::path& stage) {
+    return stageName(portable(stage.filename())) && packs::plain(stage,true) && packs::plain(stage/".committed",false);
+}
 inline bool matchesIncoming(const fs::path& stage,const Info& info) {
-    const auto name=portable(stage.filename());
-    if (!name.starts_with(".import-") || name.size()<=8 || name.size()>=64 ||
-        name.find_first_not_of("0123456789-",8)!=name.npos || !packs::plain(stage,true)) return false;
+    if (!stageName(portable(stage.filename())) || !packs::plain(stage,true) || occupied(stage/".committed")) return false;
     const auto flag=stage/".receiving";
     if (!packs::plain(flag,false) || !packs::plain(stage/"new",true)) return false;
     try { return receipt(flag,64)==info.identity; }
@@ -81,7 +86,7 @@ inline bool retryPossible(const fs::path& root,const Info& info) {
     if (!packs::plain(store(root),true)) return false;
     config::safePath(store(root));
     for (const auto& entry:fs::directory_iterator(store(root)))
-        if (matchesIncoming(entry.path(),info)) return true;
+        if (matchesIncoming(entry.path(),info) || committedStage(entry.path())) return true;
     return false;
 }
 
@@ -111,8 +116,8 @@ inline Review reviewInstall(zip::Contents& c, const fs::path& file, const fs::pa
                     "This folder already contains a different pack.");
         }
     }
-    // Review is read-only. An interrupted extraction may occupy the remaining
-    // space. Only the exact same input can reach the locked cleanup below.
+    // Review is read-only. An interrupted extraction of this pack or a
+    // committed removal may still occupy space until the worker runs.
     if (!r.same) require(hasSpace(root,r.bytes) || retryPossible(root,r.info),noSpace);
     return r;
 }
@@ -192,8 +197,7 @@ struct Transaction {
         const auto before=plan.at("current").get<std::string>(), prev=plan.at("previous").get<std::string>();
         const auto after=plan.at("new").get<std::string>();
         const int op=plan.at("action").get<int>();
-        require(validName(id) && (preset.empty() || validName(preset)) && tmp.starts_with(".import-") &&
-                tmp.size()>8 && tmp.size()<64 && tmp.find_first_not_of("0123456789-",8)==tmp.npos &&
+        require(validName(id) && (preset.empty() || validName(preset)) && stageName(tmp) &&
                 (before.empty() || lowercaseHash(before)) && (prev.empty() || lowercaseHash(prev)) &&
                 lowercaseHash(after) && op>=0 && op<=int(Action::Remove),"Invalid resource installation journal.");
         stage=store(root)/tmp;
@@ -263,7 +267,10 @@ struct Transaction {
                 move(moves[i],false);
             }
             verify();
-            require(fs::remove(journal),"Could not commit the resource pack.");
+            // Atomically change the recovery decision from undo to cleanup.
+            // Keep the reviewed identities until the last retired file is gone.
+            require(!occupied(stage/".committed"),changed);
+            fs::rename(journal,stage/".committed");
             safeToClean=true;
         } catch (...) {
             if (plan.contains("pending")) {
@@ -294,12 +301,113 @@ inline bool same(const std::optional<Info>& a,const std::optional<Info>& b) {
     return (!a && !b) || (a && b && a->identity==b->identity);
 }
 
+inline void removeEmpty(const fs::path& dir) {
+    if (!packs::plain(dir,true)) return;
+    config::safePath(dir);
+    if (fs::is_empty(dir)) fs::remove(dir);
+}
+inline void discardMatching(const fs::path& file,const std::string& expected,Progress& progress) {
+    progress.check();
+    // Let an I/O failure propagate so the worker retains the receipt. An
+    // absent, linked or altered entry is deliberately skipped instead.
+    if (!fs::is_regular_file(fs::symlink_status(file))) return;
+    config::safePath(file);
+    if (fs::hard_link_count(file)!=1 || fs::file_size(file)>layerLimit) return;
+    if (hashFile(file,[&]{return progress.cancel.load();})==expected) fs::remove(file);
+}
+inline void discardIndexed(const fs::path& base,const Info& info,const Index& index,Progress& progress) {
+    progress.files=0;
+    progress.fileCount=unsigned(index.size());
+    progress.bytes=0;
+    progress.total=0;
+    // Re-check the actual bytes at deletion time, including on the first
+    // pass after commit. This can take seconds, so keep progress visible.
+    progress.phase=Progress::Phase::Checking;
+    for (const auto& [relative,hash]:index) {
+        discardMatching(base/relative,hash,progress);
+        ++progress.files;
+    }
+    if (!info.preset.empty()) {
+        discardMatching(base/info.shader()/".resource-owner",digest(info.identity),progress);
+        removeEmpty(base/info.shader());
+    }
+    const auto payload=base/info.resources();
+    removeEmpty(payload/"Textures");
+    removeEmpty(payload/"Materials");
+    // Keep both receipts available across interruptions during payload cleanup.
+    discardMatching(payload/indexName,info.indexHash,progress);
+    discardMatching(payload/kManifestName,info.identity,progress);
+    removeEmpty(payload);
+}
+
+// A committed journal is only a receipt for its own private stage. Never
+// replay its paths or delete a tree. Missing payload entries were already
+// cleared before interruption. Changed files and links are left alone.
+inline void cleanCommitted(const Transaction& t, Progress& progress) {
+    const auto& stage=t.stage;
+    const auto& plan=t.plan;
+    const auto id=plan.at("id").get<std::string>();
+    const auto op=Action(plan.at("action").get<int>());
+    const auto marker=stage/".committed";
+    require(!t.moves.empty() && plan.at("pending")==t.moves.size() &&
+            plan.size()==8u+plan.contains("resource-pack.json")+plan.contains("shader-engine.json") &&
+            (op!=Action::Remove || plan.at("current")==plan.at("new")) && config::read(marker)==plan,changed);
+    auto retire=[&](const fs::path& base,const std::string& owner) {
+        const auto dir=base/"ResourcePacks"/id;
+        if (owner.empty() || !occupied(dir)) return;
+        if (occupied(dir/kManifestName)) {
+            const auto info=describe(receipt(dir/kManifestName,metadataLimit));
+            require(info.id==id && info.identity==owner && info.preset==plan.at("preset"),changed);
+            if (occupied(dir/indexName)) {
+                const auto index=readIndex(info,receipt(dir/indexName,indexLimit));
+                if (!info.preset.empty() && occupied(base/info.fragment()))
+                    require(receipt(base/info.shader()/".resource-owner",64)==owner,changed);
+                discardIndexed(base,info,index,progress);
+            } else discardMatching(dir/kManifestName,owner,progress);
+        }
+        removeEmpty(dir);
+    };
+    if (op==Action::Remove) retire(stage/"old",plan.at("current").get<std::string>());
+    if (op!=Action::Restore) retire(stage/"discard",plan.at("previous").get<std::string>());
+    for (const auto* key:{"resource-pack.json","shader-engine.json"})
+        if (plan.contains(key)) discardMatching(stage/"old"/key,plan.at(key).at("before").get<std::string>(),progress);
+    if (op==Action::Install) discardMatching(stage/".receiving",digest(plan.at("new").get<std::string>()),progress);
+    for (const auto* key:{"new","old","discard"}) {
+        removeEmpty(stage/key/"ResourcePacks");
+        removeEmpty(stage/key/"ShaderPacks");
+        removeEmpty(stage/key);
+    }
+    removeEmpty(stage/"choices");
+    if (config::read(marker)==plan) fs::remove(marker);
+    removeEmpty(stage);
+}
+
+// Only import workers under the library lock pay for hashing. Launch and
+// opening the Mods page only roll back an uncommitted transaction.
+inline void reclaimCommitted(const fs::path& root,Progress& progress) {
+    if (!packs::plain(store(root),true)) return;
+    config::safePath(store(root));
+    for (const auto& entry:fs::directory_iterator(store(root))) {
+        const auto stage=entry.path();
+        if (!committedStage(stage)) continue;
+        try {
+            auto plan=config::read(stage/".committed");
+            require(plan.at("stage")==portable(stage.filename()),changed);
+            cleanCommitted(Transaction(root,std::move(plan)),progress);
+        } catch (const std::exception&) {
+            // A locked or altered receipt cannot block another installation.
+            progress.check();
+        }
+    }
+}
+
 inline void verifyCurrent(const fs::path& mods,const Info& info,Progress& progress) {
     const auto root=absoluteRoot(mods);
     FileLock lock(lockPath(root));
     recoverLocked(root);
     require(same(installed(root,info.id),info),changed);
     verifyInstalled(root,info,progress);
+    reclaimCommitted(root,progress);
 }
 
 // A power loss can interrupt extraction before there is a swap journal.
@@ -315,46 +423,17 @@ inline void reclaimIncoming(const fs::path& root,const Package& pack,Progress& p
         const auto incoming=stage/"new";
         try {
             config::safePath(incoming);
-            progress.files=0;
-            progress.fileCount=unsigned(pack.index.size());
-            progress.bytes=0;
-            progress.total=0;
-            progress.phase=Progress::Phase::Checking;
-            auto discard=[&](const fs::path& file,const std::string& expected) {
-                if (!packs::plain(file,false) || fs::hard_link_count(file)!=1 ||
-                    fs::file_size(file)>layerLimit) return;
-                config::safePath(file);
-                if (hashFile(file,[&]{return progress.cancel.load();})==expected) fs::remove(file);
-            };
-            for (const auto& [relative,hash]:pack.index) {
-                progress.check();
-                discard(incoming/relative,hash);
-                ++progress.files;
-            }
-            const auto payload=incoming/info.resources();
-            discard(payload/indexName,info.indexHash);
-            discard(payload/kManifestName,info.identity);
-            if (!info.preset.empty()) discard(incoming/info.shader()/".resource-owner",digest(info.identity));
-            auto empty=[](const fs::path& dir) {
-                if (packs::plain(dir,true)) {
-                    config::safePath(dir);
-                    if (fs::is_empty(dir)) fs::remove(dir);
-                }
-            };
-            empty(payload/"Textures");
-            empty(payload/"Materials");
-            empty(payload);
-            empty(incoming/"ResourcePacks");
-            if (!info.preset.empty()) empty(incoming/info.shader());
-            empty(incoming/"ShaderPacks");
-            empty(incoming);
+            discardIndexed(incoming,info,pack.index,progress);
+            removeEmpty(incoming/"ResourcePacks");
+            removeEmpty(incoming/"ShaderPacks");
+            removeEmpty(incoming);
             for (const auto* key:{"old","discard"}) {
-                empty(stage/key/"ResourcePacks");
-                empty(stage/key/"ShaderPacks");
-                empty(stage/key);
+                removeEmpty(stage/key/"ResourcePacks");
+                removeEmpty(stage/key/"ShaderPacks");
+                removeEmpty(stage/key);
             }
             fs::remove(flag);
-            empty(stage);
+            removeEmpty(stage);
         } catch (const std::exception&) {
             // A locked file or foreign receipt cannot authorise cleanup.
             progress.check();
@@ -394,13 +473,11 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool t
     FileLock lock(lockPath(root));
     needFolder(root/".slyforge","resource-installs");
     recoverLocked(root);
-    const auto prev=needFolder(needFolder(store(root),"previous"),r.info.id);
+    const auto prev=backup(root,r.info.id);
     auto folders=[&](const fs::path& base) {
         needFolder(base,"ResourcePacks");
         if (!r.info.preset.empty()) needFolder(base,"ShaderPacks");
     };
-    folders(root);
-    folders(prev);
     auto check=[&](const fs::path& where,const std::optional<Info>& expected) {
         const auto actual=installed(where,r.info.id);
         require(same(actual,expected),changed);
@@ -411,10 +488,7 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool t
     check(root,r.current);
     check(prev,r.previous);
     const auto parent=fs::canonical(store(root));
-    zip::Stage staging{parent,zip::stagingDirectory(parent)};
-    const auto stage=staging.path;
-    folders(needFolder(stage,"old"));
-    folders(needFolder(stage,"discard"));
+    zip::Stage staging{parent,{}};
     if (r.action==Action::Install) {
         zip::Contents contents;
         zip::open(contents,r.source);
@@ -422,11 +496,18 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool t
         require(pack.info.identity==r.info.identity && contents.total+uint64_t(contents.entries.size())*4096==r.bytes,
                 "The package changed after review. Please import it again.");
         progress.check();
+        reclaimCommitted(root,progress);
         reclaimIncoming(root,pack,progress);
         require(hasSpace(root,r.bytes),noSpace);
-        config::writeAtomic(stage/".receiving",pack.info.identity);
-        extract(contents,pack,needFolder(stage,"new"),progress);
-    }
+        staging.path=zip::stagingDirectory(parent);
+        config::writeAtomic(staging.path/".receiving",pack.info.identity);
+        extract(contents,pack,needFolder(staging.path,"new"),progress);
+    } else staging.path=zip::stagingDirectory(parent);
+    const auto stage=staging.path;
+    folders(root);
+    folders(needFolder(needFolder(store(root),"previous"),r.info.id));
+    folders(needFolder(stage,"old"));
+    folders(needFolder(stage,"discard"));
     // Nothing from the installed pack may be deleted on the strength of a
     // check performed before a potentially long extraction. Verify retained
     // folders now, and the ones due to be discarded after moving them.
@@ -453,5 +534,9 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool t
         if (!t.safeToClean) staging.path.clear();
         throw;
     }
+    // A successful commit cannot be undone. Keep its receipt if a file is
+    // locked or the launcher closes, and finish from the next import worker.
+    staging.path.clear();
+    try { cleanCommitted(t,progress); } catch (const std::exception&) {}
 }
 } // namespace cane::mods::resource
