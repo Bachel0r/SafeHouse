@@ -105,6 +105,8 @@ struct DoorReach
     XF* handPosition = nullptr;
     float time = 0.0f;
     bool loggedContact = false;
+    bool staged = false;
+    glm::mat4 facing{1.f};
     std::unordered_set<const ALO*> hidden;
 };
 
@@ -236,9 +238,9 @@ void RotateHelmJoint(XF* joint, float angle, const glm::vec3& axis)
     joint->mat[3] = offset;
 }
 
-// Only the displayed bones and equipment need the character's individual
-// height offset. Leave the STEP root on the ship's native attachment.
-void PlaceHelmBones(ALO* part, ALO* actor, const glm::mat4& delta)
+// Only the displayed bones and equipment need the offset. Leave the STEP
+// root on its native floor or ship attachment, including on pitched ground.
+void PlaceAttachedBones(ALO* part, ALO* actor, const glm::mat4& delta)
 {
     for (const auto& xf : part->axf)
     {
@@ -247,7 +249,7 @@ void PlaceHelmBones(ALO* part, ALO* actor, const glm::mat4& delta)
         xf->matWorld = delta * xf->matWorld;
     }
     for (LO* child : part->aploChild)
-        if (auto* object = dynamic_cast<ALO*>(child)) PlaceHelmBones(object, actor, delta);
+        if (auto* object = dynamic_cast<ALO*>(child)) PlaceAttachedBones(object, actor, delta);
 }
 
 // The ship owns input at the helm. Run after STEP and the animation update,
@@ -362,7 +364,7 @@ void UpdateTrialHelmsman(SW* world)
         item.limb->gWeight = item.weight;
     }
     if (pelvis) pelvis->mat = pelvisRest;
-    PlaceHelmBones(actor, actor, glm::translate(frame, offset) * glm::inverse(base));
+    PlaceAttachedBones(actor, actor, glm::translate(frame, offset) * glm::inverse(base));
 }
 #endif
 
@@ -402,7 +404,7 @@ struct PoseTransition
         returning = resume;
     }
 
-    void Sample(ALO* actor)
+    void Sample(ALO* actor, bool planting = false)
     {
         if (actor != player || actor->axf.size() != joints.size()) return;
         // The destination is a live clip. Following the remaining fraction
@@ -412,6 +414,11 @@ struct PoseTransition
         elapsed = std::min(duration, elapsed + std::max(0.f, g_clock.dt));
         const float u = Ease(elapsed / duration);
         const float advance = u >= 1.f ? 1.f : std::clamp((u - previous) / (1.f - previous), 0.f, 1.f);
+        // A planted driver can start the handle clip on either running foot.
+        // The live joint target can flip at the end of the crossfade as
+        // the leg straightens. Continue along the short arc across frames
+        // instead of spending the remaining rotation in that last frame.
+        const float maxArc = glm::radians(std::min(45.f, 960.f * std::max(0.f, g_clock.dt)));
         float step = 0.f;
         size_t peak = 0;
         size_t count = 0;
@@ -423,6 +430,19 @@ struct PoseTransition
             if (xf->pxfRef && xf != PxfPos(actor) && xf != PxfRot(actor) && xf != PxfObj(actor))
             {
                 xf->mat = BlendJoint(j.last, xf->mat, advance);
+                if (planting && glm::determinant(glm::mat3(j.last)) > .00001f
+                    && glm::determinant(glm::mat3(xf->mat)) > .00001f)
+                {
+                    const auto a = glm::quat_cast(glm::mat3(RigidBasis(j.last)));
+                    const auto b = glm::quat_cast(glm::mat3(RigidBasis(xf->mat)));
+                    const float cosine = glm::clamp(std::abs(glm::dot(a, b)), 0.f, 1.f);
+                    if (cosine < std::cos(maxArc * .5f))
+                    {
+                        const auto target = xf->mat;
+                        xf->mat = BlendJoint(j.last, target, maxArc / (2.f * std::acos(cosine)));
+                        xf->mat[3] = target[3];
+                    }
+                }
                 if (TracePose() && glm::determinant(glm::mat3(j.last)) > .00001f
                     && glm::determinant(glm::mat3(xf->mat)) > .00001f)
                 {
@@ -448,6 +468,65 @@ struct PoseTransition
 };
 PoseTransition s_pose;
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+// Share the reach between the torso and the arm. Turn about the support
+// above the ankles only as far as necessary for the palm to meet the handle.
+// The ordinary actor controller still owns the collision hull and floor.
+glm::mat4 DoorLean(const glm::vec3& handle, float phase)
+{
+    auto* player = s_reach.player;
+    const auto* arm = s_reach.rightArm;
+    if (!player || !arm || !arm->apxf[1] || !PxfObj(player)) return glm::mat4(1.f);
+    const auto* step = PstepFromLo(player);
+    if (!step) return glm::mat4(1.f);
+    const float weight = Ease(phase / .20f) * Ease((.74f - phase) / .16f);
+    if (weight <= 0.f) return glm::mat4(1.f);
+    const auto base = glm::vec3(PxfObj(player)->matWorld[3]);
+    const auto pivot = base + glm::vec3(0, 0, step->vecBase.z * .65f);
+    const auto a = glm::vec3(arm->apxf[1]->matWorld[3]) - pivot;
+    const auto b = handle - pivot;
+    const auto axis = glm::cross(a, b);
+    const float radius = arm->sUpper + arm->sLower - 3.f;
+    const float ab = glm::length(a) * glm::length(b);
+    if (!(ab > 1.f && radius > 1.f && glm::length(axis) > .01f)) return glm::mat4(1.f);
+    const float limit = (glm::dot(a, a) + glm::dot(b, b) - radius * radius) / (2.f * ab);
+    const float angle = std::acos(glm::clamp(glm::dot(a, b) / ab, -1.f, 1.f))
+        - std::acos(glm::clamp(limit, -1.f, 1.f));
+    if (!(angle > 0.f)) return glm::mat4(1.f);
+    const auto tilt = glm::mat4_cast(glm::angleAxis(weight * std::min(angle, glm::radians(27.f)), glm::normalize(axis)));
+    const auto lean = glm::translate(glm::translate(glm::mat4(1.f), pivot) * tilt, -pivot);
+    const auto inverse = glm::inverse(lean);
+    // Keep the original ankle targets planted as weight moves onto the
+    // forward leg. PoseTransition restores the animated locals after drawing.
+    for (auto& pair : player->apair)
+    {
+        XF* anchor = pair.apxf[0];
+        if (!anchor || !anchor->pxfRef || (anchor->tag != 0x2a && anchor->tag != 0x2b) ||
+            !pair.apxf[1] || !pair.apxf[2] || !pair.apxf[3] || !(pair.sUpper > .2f && pair.sLower > .2f)) continue;
+        auto* position = anchor;
+        while (position->pxfRef && position->kind != 1) position = position->pxfRef;
+        if (!position->pxfRef || position->tag != anchor->tag) position = anchor;
+        if (position == PxfObj(player) || position == PxfPos(player) || position == PxfRot(player)) continue;
+        const auto contact = anchor->matWorld * glm::vec4(pair.vecA0, 1.f);
+        const auto delta = glm::vec3(inverse * contact - contact);
+        const auto upper = pair.apxf[1]->mat;
+        const auto lower = pair.apxf[2]->mat;
+        const float twist = pair.gWeight;
+        position->mat[3] += glm::vec4(glm::inverse(glm::mat3(position->pxfRef->matWorld)) * delta, 0);
+        UpdateXfWorlds(player);
+        SolveAloPair(player, &pair);
+        // Fade in the ankle solve over the first few degrees of lean so
+        // the authored knee pose survives a grazing reach.
+        const float plant = Ease(weight * angle / glm::radians(4.f));
+        pair.apxf[1]->mat = BlendJoint(upper, pair.apxf[1]->mat, plant);
+        pair.apxf[2]->mat = BlendJoint(lower, pair.apxf[2]->mat, plant);
+        pair.gWeight = twist;
+    }
+    UpdateAloHierarchyWorlds(player);
+    return lean;
+}
+#endif
+
 void ApplyDoorHandleReach(const glm::vec3& handle, float phase)
 {
     auto& reach = s_reach;
@@ -458,7 +537,8 @@ void ApplyDoorHandleReach(const glm::vec3& handle, float phase)
     XF* upper = pair.apxf[1];
     XF* lower = pair.apxf[2];
     XF* end = pair.apxf[3];
-    const float weight = Ease(phase / .35f) * Ease((1.0f - phase) / .23f);
+    const float weight = reach.staged ? Ease(phase / .20f) * Ease((.74f - phase) / .16f)
+                                     : Ease(phase / .35f) * Ease((1.0f - phase) / .23f);
     if (weight <= 0.0f) return;
     const glm::vec3 hand = glm::vec3(end->matWorld * glm::vec4(pair.vecB0, 1));
     const glm::vec3 shoulder = glm::vec3(upper->matWorld[3]);
@@ -481,6 +561,11 @@ void ApplyDoorHandleReach(const glm::vec3& handle, float phase)
     upper->mat = BlendJoint(upperLocal, upper->mat, weight);
     lower->mat = BlendJoint(lowerLocal, lower->mat, weight);
     UpdateAloHierarchyWorlds(reach.player);
+    if (reach.staged && TracePose() && weight > .99f)
+    {
+        const auto tip = glm::vec3(end->matWorld * glm::vec4(pair.vecB0, 1));
+        std::printf("vehicle grip: phase %.3f distance %.2f cm\n", phase, glm::distance(tip, handle));
+    }
     if (!reach.loggedContact && phase >= .45f)
     {
         const auto tip = glm::vec3(end->matWorld * glm::vec4(pair.vecB0, 1));
@@ -657,8 +742,19 @@ float BeginModVehicleDoorReach(SW* world, const ModVehicleSpawnSource& source, L
     const glm::vec3 facing = target - PosAloCenter(actor->palo);
     if (glm::length(glm::vec2(facing)) > 1.0f)
     {
-        SetStepPhysHeadingToward(actor->palo, facing);
-        SetStepRotation(actor, StepPhysOf(actor->palo).matHeading);
+#ifdef SLY_RUNTIME_BEHAVIOR
+        // A full-size door can be right beside the actor. Snapping the
+        // entire collision hull round here pushes the feet off the road.
+        glm::mat4 approach(1.f);
+        s_reach.staged = sly && FModVehicleMountTransform(source, vehicle, "driver_approach", approach);
+        if (s_reach.staged)
+            s_reach.facing = glm::mat4_cast(glm::angleAxis(std::atan2(facing.y,facing.x), glm::vec3(0,0,1)));
+        else
+#endif
+        {
+            SetStepPhysHeadingToward(actor->palo, facing);
+            SetStepRotation(actor, StepPhysOf(actor->palo).matHeading);
+        }
     }
     s_reach.world = world;
     s_reach.serial = world->serial;
@@ -831,11 +927,30 @@ void UpdateModVehicleDriver(SW* world)
             const float length = PasegdOf(s_reach.playing->paseg)->tMax;
             s_reach.time = std::min(length, s_reach.time + std::max(g_clock.dt, 0.0f) * ClipSpeed(*clip));
             SetAsegaTime(s_reach.playing, 0, s_reach.time, 0.0f);
-            s_pose.Sample(s_reach.player);
+            s_pose.Sample(s_reach.player, s_reach.staged);
             glm::mat4 handle(1.0f);
             if (s_reach.car->fInWorld && FModVehicleDoorMountTransform(s_reach.source, s_reach.car,
                 "driver_handle", "left_door_hinge", handle))
-                ApplyDoorHandleReach(glm::vec3(handle[3]), s_reach.time / length);
+            {
+                const float phase = s_reach.time / length;
+#ifdef SLY_RUNTIME_BEHAVIOR
+                if (s_reach.staged)
+                {
+                    // Solve in the actor frame. The visual pivot follows the
+                    // plant, then unwinds into the ordinary entry clip.
+                    const auto root = RigidBasis(PxfObj(s_reach.player)->matWorld);
+                    const float turn = Ease(phase / .22f) * Ease((1.f - phase) / .52f);
+                    auto facing = BlendOrientation(root, s_reach.facing, turn);
+                    facing[3] = root[3];
+                    const auto turnFrame = facing * glm::inverse(root);
+                    const auto delta = turnFrame * DoorLean(glm::vec3(glm::inverse(turnFrame) * handle[3]), phase);
+                    ApplyDoorHandleReach(glm::vec3(glm::inverse(delta) * handle[3]), phase);
+                    PlaceAttachedBones(s_reach.player, s_reach.player, delta);
+                }
+                else
+#endif
+                    ApplyDoorHandleReach(glm::vec3(handle[3]), phase);
+            }
             s_pose.Restore(s_reach.player);
         }
     }

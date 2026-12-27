@@ -175,7 +175,9 @@ inline void builtins(Config& config,const Json& data,bool vehicle) {
         add("drive.accelerationMps2",N_("Acceleration (m/s²)"),.1,40,.5);
         add("drive.brakeMps2",N_("Braking (m/s²)"),.1,60,.5);
         add("guardImpact.impactThresholdKmh",N_("Guard collision threshold (km/h)"),0,250);
-        add("guardImpact.damagePerKmh",N_("Guard impact damage per km/h"),0,100,.1);
+        if (!data.contains("guardImpact") || !data.at("guardImpact").is_object() ||
+            !data.at("guardImpact").value("pushOnly",false))
+            add("guardImpact.damagePerKmh",N_("Guard impact damage per km/h"),0,100,.1);
         add("health.maximum",N_("Vehicle durability"),1,5000,1,Kind::Integer);
         add("health.impactThresholdKmh",N_("Vehicle damage threshold (km/h)"),0,250);
         add("health.impactDamagePerKmh",N_("Vehicle damage per km/h"),0,100,.05);

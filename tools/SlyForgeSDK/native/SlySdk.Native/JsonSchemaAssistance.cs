@@ -125,6 +125,8 @@ internal static class JsonSchemaAssistance
         FieldFor(nameof(Vehicle.HeadlightsEnabledAtSpawn), "Boolean · turn the headlights on when the car is placed.",
             "Booleaanse waarde · zet de koplampen aan bij het plaatsen."),
         FieldFor(nameof(Vehicle.HeadlightsRangeMetres), "Number · 2–40 metres.", "Getal · 2–40 meter."),
+        FieldFor(nameof(Vehicle.BeamIntensity), "Number · 0–2. Use 1 for lens glow and beams, 0 for surface light only.",
+            "Getal · 0–2. Kies 1 voor gloed en lichtbundels, 0 voor alleen licht op oppervlakken."),
         FieldFor(nameof(Vehicle.CameraPitchOffsetDegrees), "Number · 0–30° extra downward tilt for a higher follow camera.",
             "Getal · 0–30° extra neerwaartse hoek voor een hogere volgcamera."),
         FieldFor(nameof(Vehicle.CameraDistanceScale), "Number · 0.8–1.7 × native follow distance.",
@@ -134,8 +136,12 @@ internal static class JsonSchemaAssistance
             "Getal · 0–250 km/u minimale botssnelheid voor voertuigschade."),
         FieldFor(nameof(Vehicle.ImpactDamagePerKmh), "Number · 0–100 HP per km/h above the threshold.",
             "Getal · 0–100 HP per km/u boven de schadedrempel."),
-        FieldFor(nameof(Vehicle.GuardImpactThresholdKmh), "Number · 0–250 km/h minimum contact speed for guard damage.",
-            "Getal · 0–250 km/u minimale botssnelheid om bewakers te raken."),
+        FieldFor(nameof(Vehicle.HardImpactsOnly), "Boolean · only collisions with fixed obstacles cause crash damage to the vehicle.",
+            "Booleaanse waarde · alleen botsingen met vaste obstakels veroorzaken botsingsschade aan de auto."),
+        FieldFor(nameof(Vehicle.GuardImpactThresholdKmh), "Number · 0–250 km/h minimum contact speed to push or damage guards.",
+            "Getal · 0–250 km/u minimale botssnelheid om bewakers weg te duwen of schade toe te brengen."),
+        FieldFor(nameof(Vehicle.PushGuards), "Boolean · push patrol guards away without hurting them, regardless of the guard damage rate.",
+            "Booleaanse waarde · duw patrouillerende bewakers weg zonder ze te verwonden, ongeacht de ingestelde schade."),
         FieldFor(nameof(Vehicle.GuardDamagePerKmh), "Number · 0–100 damage per km/h above the guard threshold. Zero disables it.",
             "Getal · 0–100 schade per km/u boven de drempel voor bewakers. Nul schakelt de schade uit.")
     ];

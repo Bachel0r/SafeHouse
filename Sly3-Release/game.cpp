@@ -2876,7 +2876,6 @@ int RunGame(const GAMEOPTS& go)
             const slyforge::commands::sceneApi::DrawScope drawGuestScene(scene, psw.get(), cam.pos);
             const sly3::ModTestObjectsDrawScope drawSandbox(scene, psw.get());
 #endif
-            const sly3::ModVehicleHeadlightDrawScope drawVehicleHeadlights(scene, psw.get());
             // the lights move with their objects; the forward-lit groups take their light context again (0x1A4478)
             if (fRelight)
             {
@@ -2960,6 +2959,9 @@ int RunGame(const GAMEOPTS& go)
                     sly3::ApplyModTestCamera(psw.get(), cam);
             }
 #endif
+            // Align glare and shaft cross-sections with the final view, including
+            // the editor camera, while light origins stay on the authored lenses.
+            const sly3::ModVehicleHeadlightDrawScope drawVehicleHeadlights(scene, psw.get(), cam.pos);
             {
                 void PlaceSkiesAtCamera(SCENE& scene, const std::vector<ALO*>& apalo, const glm::vec3& posCam);   // sky.cpp
                 PlaceSkiesAtCamera(scene, apalo, cam.pos);
