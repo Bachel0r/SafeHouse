@@ -183,6 +183,8 @@ public partial class MainWindow
             {
                 Check(zip.Entries.Count==3 && zip.GetEntry("files/levels/3/atmosphere.json")!=null &&
                     zip.GetEntry("files/levels/4/atmosphere.json")!=null,"Unexpected package contents.");
+                Check(zip.Entries.All(entry=>entry.LastWriteTime.DateTime==new DateTime(1980,1,1)),
+                    "A world package contains a machine-dependent export time.");
                 using var header=zip.GetEntry("mod.json")!.Open();
                 var doc=JsonNode.Parse(header)!.AsObject();
                 Check(doc["format_version"]!.GetValue<int>()==1 && doc["worlds"] is JsonArray { Count:0 } &&
@@ -239,6 +241,9 @@ public partial class MainWindow
             Check(rejected,"A relabelled water placement reopened as universal.");
             File.Delete(forged);
         }
+        Check(File.ReadAllBytes(Path.Combine(output,"common-Europe.sly3mod")).SequenceEqual(
+            File.ReadAllBytes(Path.Combine(output,"common-USA.sly3mod"))),
+            "The same world environment produced different bytes for PAL and USA.");
     }
 
     private async Task SmokeWaterLight(string output,string[] parameters)

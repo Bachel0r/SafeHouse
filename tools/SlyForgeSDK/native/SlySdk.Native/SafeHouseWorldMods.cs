@@ -10,6 +10,15 @@ internal static class SafeHouseWorldMods
 {
     internal sealed record Draft(string Region, int Record, SafeHouseWorldEditing.Move? Move = null, SafeHouseWorldMeshes.Draft? Mesh = null);
 
+    // Match project, cover and guest exports. A later export of the same
+    // environment from the other edition must not change its package hash.
+    private static Stream OpenEntry(ZipArchive package, string path, CompressionLevel compression = CompressionLevel.Fastest)
+    {
+        var entry = package.CreateEntry(path, compression);
+        entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        return entry.Open();
+    }
+
     internal static async Task Build(SafeHouseInstallations.Installation game, IReadOnlyList<Draft> drafts,
         JsonObject metadata, IReadOnlyDictionary<string, byte[]> replacements, string destination,
         CancellationToken cancellationToken = default, byte[]? cover = null,
@@ -101,7 +110,7 @@ internal static class SafeHouseWorldMods
             using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             using (var package = new ZipArchive(stream, ZipArchiveMode.Create))
             {
-                using (var info = new StreamWriter(package.CreateEntry("mod.json").Open(), new UTF8Encoding(false)))
+                using (var info = new StreamWriter(OpenEntry(package, "mod.json", CompressionLevel.Optimal), new UTF8Encoding(false)))
                     info.Write(manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 SafeHouseModCover.WriteEntry(package, cover);
                 var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -117,21 +126,21 @@ internal static class SafeHouseWorldMods
                             || !names.Add(file.FullName))
                             throw new InvalidDataException($"Unexpected or duplicate SafeHouse mod file: {file.FullName}");
                         using var data = file.Open();
-                        using var target = package.CreateEntry(file.FullName, CompressionLevel.Fastest).Open();
+                        using var target = OpenEntry(package, file.FullName);
                         await data.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
                     }
                 }
                 foreach (var (path, bytes) in gameplayFiles)
                 {
                     if (!names.Add(path)) throw new InvalidDataException($"Duplicate gameplay mod file: {path}");
-                    using var target = package.CreateEntry(path, CompressionLevel.Fastest).Open();
+                    using var target = OpenEntry(package, path);
                     await target.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
                 }
                 foreach (var script in sourceOverlays)
                 {
                     var name = $"files/{script.PartPath}";
                     if (!names.Add(name)) throw new InvalidDataException($"Duplicate SafeHouse Splice part: {name}");
-                    using var target = package.CreateEntry(name, CompressionLevel.Fastest).Open();
+                    using var target = OpenEntry(package, name);
                     await target.WriteAsync(script.Bytes, cancellationToken).ConfigureAwait(false);
                 }
                 foreach (var snapshot in saved.Values)
@@ -140,7 +149,7 @@ internal static class SafeHouseWorldMods
                     {
                         var name = "files/" + part;
                         if (!names.Add(name)) throw new InvalidDataException($"Duplicate SafeHouse Map Editor part: {name}");
-                        using var target = package.CreateEntry(name, CompressionLevel.Fastest).Open();
+                        using var target = OpenEntry(package, name);
                         await target.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
                     }
                 }
