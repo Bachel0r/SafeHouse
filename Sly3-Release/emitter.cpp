@@ -1501,6 +1501,8 @@ static glm::mat4 RipGlobMatrix(const GLOB& glob, const XF* pxf, const glm::mat4&
     return pose * (inverse * world);
 }
 
+}  // namespace
+
 // PAL 0x20CAC8 -> 0x1C84E8 -> 0x23D318 -> 0x1C66B8. The dropped coin leaves
 // the world before flying to the counter. Its hidden placement otherwise
 // retains the lighting of the last ground pose for the entire flight.
@@ -1536,6 +1538,8 @@ void PlaceHudCoinLights(SCENE& scene, const std::vector<ALO*>& apalo)
     }
 }
 
+namespace
+{
 // orig: 0x001CF338 / 0x001CF618 / 0x001CF518 / 0x001CFC88 (a RIP's model at its matrix, its size and alpha
 // polynomials of its age): for RenderScene, the model's globs at the RIP's matrix.
 void CollectRipDraws(const SCENE& scene, std::vector<EXTRADRAW>& aextra)
