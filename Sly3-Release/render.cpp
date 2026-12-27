@@ -4497,7 +4497,12 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
     }
     // The records built in items on the pass helpers: runs of whole entries, or a large entry's groups in parts (its
     // own tests first, on this thread). An item writes only its own block; joined in order: the records of one loop.
-    struct SGSPRE { bool fDraw = false, fTree = false; float wholeFade = 1.0f; };
+    struct SGSPRE { bool fDraw = false, fTree = false; float wholeFade = 1.0f, guardDistance = -1.0f; };
+    // PAL 0x18E99C..0x18EA44, 0x18EBEC..0x18EC4C. Each group uses its own MRD but the same model
+    // distance, adjusted for this view. The last 400 units fade linearly, even for an animated hand or prop.
+    auto guardFade = [](float distance, float mrd) {
+        return std::clamp((mrd - distance) * 0.0025f, 0.0f, 1.0f);
+    };
     // (a cache line or more each: two threads filling neighbouring items do not share one)
     struct alignas(64) RECBLOCK { std::vector<DRAWREC> arec; std::deque<glm::mat4> amatBillboard; int cmrd = 0, cculled = 0; };
     // whole entries [isgsFirst, isgsLim) (isplit < 0), or the groups [iglobFirst, iglobLim) of entry isgsFirst (the
@@ -4619,7 +4624,14 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
         float wholeFade = 1.0f;
         if (pv.irtgt < 0 && sgs.fBounds && !fTree)
         {
-            wholeFade = UCmSphereDistanceFade(sgs.fMrdOriginal ? &cmFadeCel : &cmFade, sgs.posBounds - cam.pos, sgs.sMRD);
+            const CM& cmObject = (sgs.fMrdOriginal || sgs.fGuardMrd) ? cmFadeCel : cmFade;
+            if (sgs.fGuardMrd)
+            {
+                // Keep the entire character on its activation range above 1x, including rigid accessories.
+                pre.guardDistance = glm::distance(sgs.posBounds, cam.pos) / cmObject.rMRDAdjust;
+                wholeFade = guardFade(pre.guardDistance, sgs.sMRD);
+            }
+            else wholeFade = UCmSphereDistanceFade(&cmObject, sgs.posBounds - cam.pos, sgs.sMRD);
             if (sgs.oid == s_oidFade)
                 std::printf("fadeobj oid %d center %.9g %.9g %.9g radius %.9g mrd %.9g adjust %.9g fade %.9g\n",
                             sgs.oid, sgs.posBounds.x, sgs.posBounds.y, sgs.posBounds.z, sgs.sBoundsRadius, sgs.sMRD, cmFade.rMRDAdjust, wholeFade);
@@ -4749,7 +4761,12 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
             else if (pv.irtgt < 0 && glob.fDraw)
             {
                 const CM* pcmG = pgeom->meshk == MESHK_CelBorder ? &cmFadeCel : &cmFade;
-                if (fSkinned) fDistance = FInsideCmMrd(pcmG, posWorld - cam.pos, glob.sMRD, &groupFade);
+                if (pre.guardDistance >= 0.0f)
+                {
+                    groupFade = guardFade(pre.guardDistance, glob.sMRD);
+                    fDistance = groupFade != 0.0f;
+                }
+                else if (fSkinned) fDistance = FInsideCmMrd(pcmG, posWorld - cam.pos, glob.sMRD, &groupFade);
                 else { groupFade = UCmSphereDistanceFade(pcmG, posWorld - cam.pos, glob.sMRD); fDistance = groupFade != 0.0f; }
             }
             const float fade = s_fNoFade ? 1.0f : std::min(wholeFade, groupFade);

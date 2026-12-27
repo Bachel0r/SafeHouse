@@ -551,6 +551,7 @@ int CBuildSceneFromSw(SW* psw, SCENE& scene, std::vector<ALO*>* papalo, const st
             if (!palo->pglobset || palo->pglobset->aglob.empty()) continue;
             if (psetHave && psetHave->count(palo)) continue;
             SCENEGLOBSET sgs;
+            sgs.fGuardMrd = palo->Cid() == S3CID(0x38);   // Sly 3 STEPGUARD, ordinary guards only
             // A glob set shared by clones is shared by their placements too, unless the lighting bakes into its
             // vertices per placement (lit or unbaked groups): then each placement gets its own copy.
             bool fLit = false;
