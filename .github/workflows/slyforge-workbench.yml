@@ -188,6 +188,15 @@ jobs:
       - name: Test newly extracted packages without a game installation
         run: python -B scripts/slyforge/workbench.py test
 
+      - name: Capture the Studio layout at both test widths
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Studio-GLSL-layout
+          path: ${{ runner.temp }}/workbench/workbench-v1/glsl-*.png
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload Windows Studio and its command line tools
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

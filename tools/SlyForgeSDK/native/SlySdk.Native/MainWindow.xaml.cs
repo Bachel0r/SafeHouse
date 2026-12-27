@@ -2286,6 +2286,7 @@ public partial class MainWindow : Window
         {
             WorkspaceTitle.Text = T("‹/›  Scripteditor", "‹/›  Script Editor");
             UpdateScriptWorkspaceLanguage();
+            ShowShaderBar(GuestShaders.Source(sourcePath));
             if (ScriptStartView.IsVisible) UpdateScriptStarter();
             UpdateSymbols();
             FilterRows();

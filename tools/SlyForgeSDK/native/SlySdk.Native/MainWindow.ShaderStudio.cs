@@ -14,6 +14,7 @@ public partial class MainWindow
     private void ShowShaderBar(bool visible)
     {
         ShaderBar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        ScriptToolbar.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
         if (!visible) return;
         CheckShaderButton.Content = T("GLSL controleren", "Check GLSL");
         CheckShaderButton.ToolTip = T("Controleer de drie bestanden met de Vulkan-compiler van SafeHouse.",
@@ -31,8 +32,8 @@ public partial class MainWindow
             GuestShaders.Vertex => T("sfVertex geeft de UV-coördinaten van de schermdriehoek terug.",
                 "sfVertex returns the UV coordinates of the screen triangle."),
             GuestShaders.Common => T("Definieer hier de hulpfuncties voor post.frag.", "Define helpers for post.frag here."),
-            _ => T("F5 test je effect. Kies na installatie in SafeHouse bij Shaders de optie Studio Look.",
-                "Press F5 to test. After installing, choose Studio Look in SafeHouse under Shaders.")
+            _ => T("Test met F5 · SafeHouse → Shaders → Studio Look",
+                "Test with F5 · SafeHouse → Shaders → Studio Look")
         };
         ShaderFeedback.ToolTip = null;
     }
