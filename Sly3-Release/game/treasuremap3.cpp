@@ -36,6 +36,7 @@
 #include "../so.h"
 #include "../sound.h"
 #include "../sw.h"
+#include "../update.h"
 #include "../vtnative.h"
 #include "../vecmat.h"
 #include "../xf.h"
@@ -50,6 +51,9 @@
 #include <cstdlib>
 #include <unordered_map>
 #include <vector>
+
+void FadeAloIn(ALO* palo, float dt);    // asegevent.cpp
+void FadeAloOut(ALO* palo, float dt);
 
 namespace
 {
@@ -252,10 +256,24 @@ void SetHolderTrigger(MAP3& m, bool fOn)
         }
 }
 
+// PAL 0x279568, 0x279594: both sets fade only on the idle transition from 1 to 0.
+// Reopening re-adds the reached points, cancelling even a partially completed fade.
+void ShowPrints(MAP3& m, bool fShow)
+{
+    for (const MAP3::PRINTS* pr : {&m.steps, &m.marks})
+        for (int i = 0; i < pr->c; ++i)
+        {
+            ALO* palo = pr->apalo[size_t(i)];
+            if (fShow) FadeAloIn(palo, 0.0f);
+            else if (palo->fInWorld) FadeAloOut(palo, 0.5f);
+        }
+}
+
 // orig3 0x278E58
 void SetMapState(MAP3& m, int state)
 {
     if (m.state == state) return;
+    if (m.state == 1 && state == 0) ShowPrints(m, false);
     if (m.state == 2)
     {
         SetHolderTrigger(m, false);
@@ -275,6 +293,7 @@ void SetMapState(MAP3& m, int state)
     Broadcast3(0x55, m.plo);
     m.cStep = 0;
     m.fDone = 0;
+    ShowPrints(m, true);
     if (m.irec == 0 && FNearRecord(m, 0))
     {
         Broadcast3(0x57, m.plo);
@@ -348,10 +367,20 @@ NATIVEFN3(0x278D30, ReleaseMap32);
 
 MAP3* s_pmapHeld = nullptr;
 
+// orig3 0x278DD8 (PAL 0x279478), slot 18. Let UpdateAlo finish the fade and remove the clones.
+void UpdateMap3(LO* plo)
+{
+    if (PFNUPDATE base = PfnUpdateOrig(0x1A5E28)) base(plo);
+    MAP3* m = s_pmapHeld;
+    if (m && m->psw == g_psw && m->plo == plo && m->state == 1 && g_clock.t - m->tState > 180.0f)
+        SetMapState(*m, 0);
+}
+
 struct INITMAP3
 {
     INITMAP3()
     {
+        RegisterLoUpdate(FN3_TAG | 0x278DD8, UpdateMap3);
         // option 1700 (EOPID 1907, +0x28C): the last dig was right (SCPT 4028's condition 50703 through the splice)
         RegisterObjectGetter3(1907, [](LO* plo) {
             CRef r;
@@ -376,11 +405,10 @@ struct INITMAP3
 bool FTreasurePrintDrawn3(const SW* psw, const LO* plo)
 {
     const MAP3* m = s_pmapHeld;
-    if (!m || m->psw != psw || !m->plo->fInWorld || m->state <= 0) return false;
-    if (m->state == 1 && g_clock.t - m->tState > 180.0f) return false;
-    const auto contains = [plo](const MAP3::PRINTS& pr) {
+    if (!m || m->psw != psw || !m->plo->fInWorld || m->state < 0) return false;
+    const auto contains = [m, plo](const MAP3::PRINTS& pr) {
         for (int i = 0; i < pr.c; ++i)
-            if (pr.apalo[size_t(i)] == plo) return true;
+            if (const ALO* p = pr.apalo[size_t(i)]; p == plo) return m->state > 0 || p->dgFade < 0.0f;
         return false;
     };
     return contains(m->marks) || contains(m->steps);

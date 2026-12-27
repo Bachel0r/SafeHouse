@@ -232,6 +232,9 @@ int StInit(CID cid3)
 {
     // (s3-player) the path racer 0x98 (no Sly 2 twin): its init 0x183D80 calls 0x1C9118(this, 1): always active (game/racer3.cpp)
     if (cid3 == 0x98) return 1;
+    // The map's timer and its prints must keep updating off camera while the task owns them
+    // (PAL 0x279478, 0x279DC8). The map has no position and otherwise defaults to never active.
+    if (cid3 == 0x99 || cid3 == 0x7F) return 1;
     const int cid = sly3::Cid2FromCid3(cid3);
     if (cid < 0) return FCidDerivedFrom(cid3, S3CID(0x30)) ? 0 : 2;
     switch (cid)
@@ -266,6 +269,7 @@ uint32_t GrfUpdInit(CID cid3)
     if (cid3 == 0x58) return 0x21 | 2;
     // (s3-player) the path racer 0x98 (no Sly 2 twin): its init 0x183D80 sets the update flags 0xA (game/racer3.cpp)
     if (cid3 == 0x98) return 0x21 | 0xA;
+    if (cid3 == 0x99) return 0x21 | GRFUPD_Update;   // PAL 0x279144 / 0x279150: treasure map
     const int cid = sly3::Cid2FromCid3(cid3);
     switch (cid)
     {
