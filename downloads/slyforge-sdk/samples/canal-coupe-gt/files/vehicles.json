@@ -87,9 +87,24 @@
           "name": "headlight_left",
           "type": "light",
           "position": [
-            -0.615,
-            0.678,
-            2.0710001
+            -0.628,
+            0.684,
+            2.0880001
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "headlight_left_aux",
+          "type": "light",
+          "position": [
+            -0.798,
+            0.709,
+            2.0409999
           ],
           "rotation": [
             0.0,
@@ -147,15 +162,45 @@
           "name": "headlight_right",
           "type": "light",
           "position": [
-            0.615,
-            0.678,
-            2.0710001
+            0.628,
+            0.684,
+            2.0880001
           ],
           "rotation": [
             0.0,
             0.0,
             0.0,
             1.0
+          ]
+        },
+        {
+          "name": "headlight_right_aux",
+          "type": "light",
+          "position": [
+            0.798,
+            0.709,
+            2.0409999
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        {
+          "name": "driver_approach",
+          "type": "interaction",
+          "position": [
+            -1.64,
+            0.48,
+            -2.52
+          ],
+          "rotation": [
+            0.0,
+            0.7071068,
+            0.0,
+            0.7071068
           ]
         },
         {
@@ -225,7 +270,8 @@
       },
       "headlights": {
         "enabledAtSpawn": true,
-        "rangeMetres": 12
+        "rangeMetres": 12,
+        "beamIntensity": 1.0
       },
       "camera": {
         "pitchOffsetDegrees": 18,

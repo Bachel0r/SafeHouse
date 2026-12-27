@@ -6,4 +6,5 @@
 *.slyn binary
 *.sly3mod binary
 *.glb binary
+*.blend binary
 *.png binary

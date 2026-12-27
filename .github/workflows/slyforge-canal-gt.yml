@@ -55,6 +55,13 @@ jobs:
           node "$PROJECT/tests/gt_motion.cjs" dist/main.wasm "$PROJECT/files/vehicles.json" "$PROJECT/files/assets/models/vehicles/body.glb"
           echo "$GITHUB_SHA" > dist/commit.txt
           (cd dist && sha256sum main.wasm > SHA256SUMS)
+      - name: Reproduce the PAL and USA download and its editable Studio project
+        run: |
+          python3 -B "$PROJECT/build_archives.py" "$PROJECT" dist/main.wasm "$PROJECT/cover.png" dist
+          cmp "$PROJECT/Canal Coupe GT.slyn" "dist/Canal Coupe GT.slyn"
+          cmp "$PROJECT/dist/canal-coupe-gt.sly3mod" dist/canal-coupe-gt.sly3mod
+          cmp "$PROJECT/slyforge.project.json" dist/slyforge.project.json
+          (cd dist && sha256sum "Canal Coupe GT.slyn" canal-coupe-gt.sly3mod slyforge.project.json >> SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Canal-Coupe-GT
