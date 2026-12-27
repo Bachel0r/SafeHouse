@@ -95,7 +95,7 @@ def depth_at(x, y, a, b, c, det):
 
 
 def lens_clearances(lamps, mounts):
-    """Cast back along GLB +Z to the actual glass surface at each light mount."""
+    """Cast toward GLB -Z to the actual glass surface at each light mount."""
     gaps = {}
     for side, sign in [('left', -1), ('right', 1)]:
         main = 'headlight_' + side

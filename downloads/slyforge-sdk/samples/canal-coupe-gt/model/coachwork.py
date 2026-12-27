@@ -38,7 +38,12 @@ def flank(sign,z,u,dstart=None):
     cap=height(1,z)
     begin=base(z) if dstart is None else dstart
     return side(sign,z,mix(begin,cap,u))
-def paintcoords(p):return (clip((p.z-TAIL)/(FRONT-TAIL)),clip((p.y-.17)/.84))
+def paintcoords(p):
+    # Preserve the reflections below the shoulder and leave room for
+    # the tops of the wheel arches without clipping them to a line.
+    v=(p.y-.17)/.84
+    if v>.90:v=1.-.01/(v-.80)
+    return (clip((p.z-TAIL)/(FRONT-TAIL)),clip(v))
 def hoodcoords(p):return (clip(.5+.5*p.x/1.065),clip((p.z-TAIL)/(FRONT-TAIL)))
 def flank_grid(m,sign,zs,door=False):
     vs=[0,.092,.225,.45,.707,.91,1]

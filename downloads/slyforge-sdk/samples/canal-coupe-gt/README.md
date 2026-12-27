@@ -57,10 +57,13 @@ The model has 36,476 triangles and 17 mounts. Distances use metres. The exported
 To regenerate the model from the procedural source, run this from the sample directory with Blender 4.5 on your path. Choose a new output folder to protect your edits.
 
 ```sh
-blender -b --factory-startup --python-exit-code 1 --python model/assemble.py -- rebuild 1280 800 hero
+blender -b --factory-startup --python-exit-code 1 --python model/assemble.py -- rebuild 100 28 cover
+python -B tests/test_gt_uv.py model/rebuild/body.glb
 ```
 
 This writes into `model/rebuild/`. [assemble.py](model/assemble.py) generates a fresh car. It does not import manual edits from your saved Blender file. To keep hand edits, export the edited model instead, preserve named parts and verify mounts in Studio.
+
+The last three arguments set the resolution percentage, sample count and camera. Try `100 28 cockpit` to see the interior. The [UV check](tests/test_gt_uv.py) reads the packed GLB and flags collapsed faces, crossed atlas boundaries and missing texture margins. Solid colours use the centre of one swatch. Those surfaces intentionally share a single UV point.
 
 ## Reproduce the package
 

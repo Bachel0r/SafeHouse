@@ -24,13 +24,17 @@ def nose():
     xx=[-1.024,-1.005,-.986,-.935,-.882,-.824,-.765,-.708,-.6,-.45,-.27,0,.27,.45,.6,.708,.765,.824,.882,.935,.986,1.005,1.024]
     rows=[(.214,.007),(.226,.060),(.264,.071),(.313,.002),(.485,.021),(.545,.052),(.603,.028),(.647,-.03)]
     pts=[[front(x,h+.056*abs(x)**2.4,d) for x in xx] for h,d in rows]
-    tex=[[paintcoords(q) for q in row] for row in pts]
+    # The nose faces +Z. Unwrap across its width, with matching grain
+    # on either side of the centre blade and a continuous return.
+    tex=[[(.74+.21*abs(q.x)/xx[-1],paintcoords(q)[1]) for q in row] for row in pts]
     p.patch(pts,lambda j,i:'Carbon' if j==0 else 'Flank',Z,tex)
     for k,i in ((-1,0),(1,-1)):
         edge=[row[i] for row in pts]
         ends=[side(k,1.695,min(q.y,height(1,1.695))) for q in edge]
         ret=[[q,mix(q,e,.56)+X*(k*.014),e,e-X*(k*.064)] for q,e in zip(edge,ends)]
-        p.patch(ret,'Flank',k*X,[[paintcoords(q) for q in row] for row in ret])
+        join=paintcoords(ends[0])[0]
+        us=(.95,mix(.95,join,.56),join,join-.064/(FRONT-TAIL))
+        p.patch(ret,'Flank',k*X,[[(u,paintcoords(q)[1]) for u,q in zip(us,row)] for row in ret])
         p.strip(ret[-1],[q+Y*.037-X*(k*.059) for q in ret[-1]],'Blue',Y)
     # Continuous aero splitter with an inset brass fillet.
     p.strip(pts[0],[q-Z*.19 for q in pts[0]],'Carbon',-Y)

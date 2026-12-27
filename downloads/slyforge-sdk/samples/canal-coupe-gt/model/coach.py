@@ -42,8 +42,23 @@ class Part:
         self.parent=parent
     def vertex(self,p):
         i=len(self.v);self.v.append(V(p));return i
+    def cap_uv(self,idx,mat):
+        if mat in finishes.SWATCHES:
+            return [(.5,.5)]*len(idx)
+        # Map end caps in their own plane. Keep both axes at the same
+        # texel density even on long, narrow atlas tiles.
+        points=[self.v[i]-self.v[idx[0]] for i in idx]
+        normal=sum((a.cross(b) for a,b in zip(points[1:],points[2:])),O.copy())
+        u,v,_=basis(normal)
+        xy=[(p.dot(u),p.dot(v)) for p in points]
+        xs,ys=zip(*xy)
+        cx,cy=(min(xs)+max(xs))*.5,(min(ys)+max(ys))*.5
+        _,_,w,h=finishes.TILES[mat]
+        w-=7;h-=7
+        density=min(230,.96*w/max(1e-6,max(xs)-min(xs)),.96*h/max(1e-6,max(ys)-min(ys)))
+        return [(.5+(x-cx)*density/w,.5+(y-cy)*density/h) for x,y in xy]
     def face(self,idx,mat,uv=None,facing=None,smooth=True):
-        if uv is None:uv=[(.5,.5)]*len(idx)
+        if uv is None:uv=self.cap_uv(idx,mat)
         if facing is not None:
             v=self.v;a,b,c=idx[:3]
             if ((v[b]-v[a]).cross(v[c]-v[a])).dot(V(facing))<0:
@@ -157,10 +172,20 @@ class Part:
             rings.append([self.vertex(c+a*x+b*y+d*z) for x,y in ring])
         self.face(rings[0],mat,uv[0],-d,False)
         self.face(rings[-1],mat,uv[3],d,False)
+        # Unwrap the rounded sides along their perimeter. The final
+        # corner shares a vertex with the first but ends at U=1.
+        distance=[0.]
+        for i,j in zip(rings[1],rings[1][1:]+rings[1][:1]):
+            distance.append(distance[-1]+(self.v[i]-self.v[j]).length)
+        cols=[s/distance[-1] for s in distance]
+        lip=.77*r*sqrt(2)
+        span=2*(sz-.77*r+lip)
+        section=[0.,lip/span,1.-lip/span,1.]
         for i in range(len(ring)):
             j=(i+1)%len(ring)
             for l in range(3):
-                self.face([rings[l][i],rings[l][j],rings[l+1][j],rings[l+1][i]],mat,[uv[l][i],uv[l][j],uv[l+1][j],uv[l+1][i]])
+                s,t=cols[i:i+2];lo,hi=section[l:l+2]
+                self.face([rings[l][i],rings[l][j],rings[l+1][j],rings[l+1][i]],mat,[(s,lo),(t,lo),(t,hi),(s,hi)])
     def lens(self,outline,normal,depth,mat_trim,mat_face,uv=None,shrink=.87,inner=None):
         pts=[V(p) for p in outline]
         n=V(normal).normalized()
