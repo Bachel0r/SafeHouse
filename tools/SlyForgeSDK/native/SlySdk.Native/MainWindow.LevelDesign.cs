@@ -109,6 +109,7 @@ public partial class MainWindow
             }
         });
         SafeHouseInstallations.World? chosen = null;
+        editor.PreviewGame = SafeHouseInstallations.ForPlaytest(["Europe","USA"],activeInstallation,installedGames,true);
         AddOriginalChoice(editor, editor.OriginalMap, world => chosen = world);
         editor.PlayInside = async host =>
         {

@@ -119,8 +119,10 @@ public partial class MainWindow
             }
         }
 
+        CancelWorldRender();
+        previewImages.TryGetValue((previewCache.Key(game,world),world.Record),out var cached);
         var dialog=new LevelAtmosphereWindow(owner,world.Code+" · "+GameLabel(game),settings.Language!="en",
-            world,prior,false,false,scope,bounds,Commit);
+            world,prior,false,false,scope,bounds,Commit,game,cached:cached);
         if (opened!=null)
         {
             dialog.ShowActivated=false;

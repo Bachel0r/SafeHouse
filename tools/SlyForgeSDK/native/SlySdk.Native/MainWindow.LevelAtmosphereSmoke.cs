@@ -17,6 +17,83 @@ namespace SlySdk.Native;
 
 internal sealed partial class LevelAtmosphereWindow
 {
+    internal static async Task CheckGamePhoto(Window owner,string output,bool nl,Game game,
+        World target,byte[] profile,byte[]? map)
+    {
+        bool custom=map!=null;
+        var w=new LevelAtmosphereWindow(owner,custom?"Islands · 173":target.Code+" · "+game.Region,nl,target,
+            profile,custom,custom,nl?"Alleen dit level. Bewaar je project na toepassen.":
+            "Only this level. Save the project after applying.",previewGame:game,map:map)
+        {
+            ShowActivated=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-12000,Top=-12000
+        };
+        var stem=Path.Combine(output,(nl?"nl":"en")+(custom?"-level":"-canal"));
+        void CheckFrame(bool neutral)
+        {
+            if (w.LevelPhoto.Source is not BitmapSource {PixelWidth:1200,PixelHeight:720} frame ||
+                frame != (neutral?w.neutralFrame:w.currentFrame) || !w.OpenPhoto.IsEnabled ||
+                w.PreviewProgress.Visibility!=Visibility.Collapsed || w.PreviewExplanation.ToolTip!=null)
+                throw new Exception($"Missing game preview {target.Code}. {w.PreviewExplanation.ToolTip}");
+        }
+        void Photo(BitmapSource bmp,string name)
+        {
+            var encoder=new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var f=File.Create(stem+"-"+name+".png");
+            encoder.Save(f);
+        }
+        void Document(string name)
+        {
+            w.UpdateLayout();
+            var visual=(FrameworkElement)VisualTreeHelper.GetChild(w,0);
+            foreach (var b in w.PreviewControls.Children.OfType<FrameworkElement>().Append(w.PlayProfile))
+                if (b.ActualWidth<8 || b.TranslatePoint(new Point(b.ActualWidth,0),visual).X>visual.ActualWidth+1)
+                    throw new Exception("Clipped capture or play action.");
+            var bmp=new RenderTargetBitmap((int)Math.Ceiling(visual.ActualWidth),(int)Math.Ceiling(visual.ActualHeight),
+                96,96,PixelFormats.Pbgra32);
+            bmp.Render(visual);
+            Photo(bmp,name);
+        }
+        try
+        {
+            w.Show();
+            await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+            await w.pendingPhoto;
+            CheckFrame(false);
+            Photo(w.currentFrame!,"graded");
+            foreach (string tab in new[]{"water","lighting","sky","fog"})
+            {
+                w.SelectPage(Array.IndexOf(new[]{"water","lighting","sky","fog"},tab));
+                CheckFrame(false);
+                Document(tab);
+            }
+            w.ComparePhoto.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await w.pendingPhoto;
+            CheckFrame(true);
+            Photo(w.neutralFrame!,"original");
+            w.ComparePhoto.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckFrame(false);
+            if (!LevelAtmosphere.Same(profile,w.Snapshot()) ||
+                File.ReadAllBytes(stem+"-graded.png").SequenceEqual(File.ReadAllBytes(stem+"-original.png")))
+                throw new Exception("Preview did not show a real environment change.");
+            w.SelectPage(1);
+            var slider=w.Options.Children.OfType<Grid>().SelectMany(g=>g.Children.OfType<Slider>())
+                .Single(s=>Equals(s.Tag,"exposure"));
+            slider.Value=.56;
+            var superseded=w.pendingPhoto;
+            slider.Value=-.3;
+            await Task.WhenAll(superseded,w.pendingPhoto);
+            CheckFrame(false);
+            if (!LevelAtmosphere.Same(w.Snapshot(),w.displayedProfile))
+                throw new Exception("Stale settings after adjusting exposure.");
+            w.Width=666; w.Height=486; w.FontSize=16;
+            await w.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+            Document("compact");
+            w.QueuePreview(immediate:true,refresh:true);
+        }
+        finally { w.Close(); await w.pendingPhoto; }
+    }
+
     internal static byte[] CheckControls(Window owner,string output,bool nl,bool generated)
     {
         string lang=nl?"nl":"en";
@@ -350,6 +427,12 @@ public partial class MainWindow
                 activeInstallation=game;
                 settings.Language=region=="pal"?"nl":"en";
                 UpdateInstallationControls();
+                if (!legacy)
+                {
+                    await LevelAtmosphereWindow.CheckGamePhoto(this,output,region=="pal",game,canal,c,null);
+                    await LevelAtmosphereWindow.CheckGamePhoto(this,output,region=="pal",game,LevelAtmosphere.World,a,map);
+                    proof.Add("PASS "+region+" real level stills, original comparison, refresh and cancellation");
+                }
                 if (legacy)
                 {
                     rejected=false;

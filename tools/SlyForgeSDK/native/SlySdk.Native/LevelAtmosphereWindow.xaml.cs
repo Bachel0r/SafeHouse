@@ -21,7 +21,6 @@ internal sealed partial class LevelAtmosphereWindow : Window
     private JsonObject draft;
     private bool reset;
     private int page;
-    private readonly AtmosphereSample sample = new();
     private readonly List<Button> selectors = [];
     private readonly Dictionary<TextBox,string> invalidNumbers = [];
     private readonly Func<byte[]?,Task>? commitEnvironment;
@@ -31,7 +30,9 @@ internal sealed partial class LevelAtmosphereWindow : Window
     private string T(string nl,string en) => dutch ? nl : en;
 
     internal LevelAtmosphereWindow(Window owner,string label,bool nl,World target,byte[]? profile,bool generatedMap,
-        bool water,string scope,JsonObject? nativeWater=null,Func<byte[]?,Task>? commit=null)
+        bool water,string scope,JsonObject? nativeWater=null,Func<byte[]?,Task>? commit=null,
+        SafeHouseInstallations.Installation? previewGame=null,byte[]? map=null,
+        System.Windows.Media.Imaging.BitmapSource? cached=null)
     {
         dutch = nl;
         world = target;
@@ -52,11 +53,8 @@ internal sealed partial class LevelAtmosphereWindow : Window
         Title = T("Water en licht","Water and lighting") + " · " + label;
         PageTitle.Text = Title;
         PageTitle.ToolTip = Title;
-        PreviewTitle.Text = T("Kleurvoorbeeld","Colour preview");
-        PreviewExplanation.Text = T("Bekijk de echte belichting, golven en reflecties met F5.",
-            "Press F5 to see in-game lighting, waves and reflections.");
         Scope.Text = scope;
-        Sample.Child = sample;
+        SetUpPreview(previewGame,map,cached);
         foreach (var name in new[] { "Water", T("Licht","Lighting"), T("Lucht","Sky"), T("Mist","Fog") })
         {
             int index = selectors.Count;
@@ -154,8 +152,6 @@ internal sealed partial class LevelAtmosphereWindow : Window
 
     private void UpdateSample()
     {
-        sample.Profile = draft;
-        sample.InvalidateVisual();
         string On(string name) => Flag(draft,name) ? T("aan","on") : T("uit","off");
         Summary.Text = $"Water  {On("water")}   ·   {T("Lucht","Sky")}  {On("sky")}\n" +
             $"{T("Maan","Moon")}  {On("moon")}   ·   {T("Mist","Fog")}  {On("fog")}";
@@ -171,6 +167,7 @@ internal sealed partial class LevelAtmosphereWindow : Window
                     "No custom profile yet. Only changes are saved.")
             : "";
         ApplyProfile.IsEnabled = PlayProfile.IsEnabled = valid && invalidNumbers.Count==0;
+        QueuePreview();
     }
 
     private void Note(string description)

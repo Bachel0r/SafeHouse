@@ -21,12 +21,15 @@ internal sealed partial class LevelDesignWindow
         }
     }
 
+    internal SafeHouseInstallations.Installation? PreviewGame { get; set; }
+
     private void EditEnvironment()
     {
         EndStroke();
         var dialog = new LevelAtmosphereWindow(this,levelName,dutch,LevelAtmosphere.World,environment,true,
             design.Base=="water",T("Deze kaart · PAL en USA. Opslaan bewaart de omgeving in je project en in de levelexport.",
-                "This map · PAL and USA. Save keeps the environment in the project and exported level."));
+                "This map · PAL and USA. Save keeps the environment in the project and exported level."),
+            previewGame: PreviewGame, map: design.Encode());
         if (dialog.ShowDialog()!=true) return;
         ApplyEnvironment(dialog.Result);
         if (dialog.PlayRequested) TestLevel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
