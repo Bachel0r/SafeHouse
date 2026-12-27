@@ -342,6 +342,14 @@ struct PLACEITEM
 };
 constexpr uint32_t CGLOB_PLACE = 64;
 
+// A seated driver is removed from world simulation but still has a render pose.
+// The parallel 1x prepass must honour the same override as placement and drawing.
+int CharacterDrawOverride(const ALO* actor)
+{
+    const int driver = sly3::NModVehicleDriverDrawOverride(actor);
+    return driver >= 0 ? driver : NPcCharDrawOverride(actor);
+}
+
 // FAloDrawn's answers of UpdateSceneFromSw's tests, per entry (1 drawn, 0 not, -1 not asked), for the frame's
 // ApplyDrawPass right after (game.cpp: nothing between them changes what the test reads), so each entry is asked once
 // a frame instead of twice. Valid for the same world, entries and camera mask until ApplyDrawPass takes them.
@@ -396,7 +404,7 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
                 SCENEGLOBSET& sgs = scene.aglobset[i];
                 s_afDrawnAhead[i] = sgs.fTransform && FAloDrawn(pswDrawn, apalo[i]) ? 1 : 0;
                 // (most of a world: hidden here, as the loop below and ApplyDrawPass hide it, which then pass it over)
-                if (s_afDrawnAhead[i] || !sgs.fTransform || s_fForced || NPcCharDrawOverride(apalo[i]) >= 0) continue;
+                if (s_afDrawnAhead[i] || !sgs.fTransform || s_fForced || CharacterDrawOverride(apalo[i]) >= 0) continue;
                 s_drawn.an[i] = 0;
                 s_drawn.afHidden[i] = 1;
                 if (sgs.fVisibleCleared) continue;
@@ -426,8 +434,7 @@ void UpdateSceneFromSw(SCENE& scene, const std::vector<ALO*>& apalo, const SW* p
         // done first; the original places only what it draws)
         static const char* s_szForce = std::getenv("SLY2_FORCEDRAW");
         const bool fForce = s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str());
-        const int nDriver = sly3::NModVehicleDriverDrawOverride(apalo[i]);
-        const int nPc = nDriver >= 0 ? nDriver : NPcCharDrawOverride(apalo[i]);
+        const int nPc = CharacterDrawOverride(apalo[i]);
 #if SLY2_FASTPATHS
         const bool fNotDrawn = nPc < 0 && pswDrawn && sgs.fTransform && !fForce &&
                                !(s_drawn.an[i] = (fDrawnAhead ? s_afDrawnAhead[i] != 0 : FAloDrawn(pswDrawn, apalo[i])) ? 1 : 0);
@@ -491,8 +498,7 @@ void ApplyDrawPass(const SW* psw, SCENE& scene, const std::vector<ALO*>& apalo)
     {
         if (fCache && !s_fDrawDbg && i < s_drawn.afHidden.size() && s_drawn.afHidden[i]) continue;   // (hidden by UpdateSceneFromSw)
         if (s_szForce && std::strstr(s_szForce, (std::string(",") + std::to_string(apalo[i]->oid) + ",").c_str())) continue;
-        const int nDriver = sly3::NModVehicleDriverDrawOverride(apalo[i]);
-        const int nPc = nDriver >= 0 ? nDriver : NPcCharDrawOverride(apalo[i]);
+        const int nPc = CharacterDrawOverride(apalo[i]);
         if (nPc == 1) continue;
         const int8_t nCached = fCache && i < s_drawn.an.size() ? s_drawn.an[i] : int8_t(-1);
         const bool fDrawn = !(nPc == 0 || !(nCached >= 0 ? nCached != 0 : FAloDrawn(psw, apalo[i])));
