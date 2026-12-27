@@ -1542,7 +1542,14 @@ void UpdateSlyTransitions(SLY* p)
         case Stand: case Run: case Walk: case Target: case Sneak: case Pickpocket: case Throw: fFall = true; break;
         default: break;
         }
-        if (fFall && 0.1f < g_clock.t - p->tFloor) SetJumpKind(&p->jump, 0, 0, 0);
+        if (fFall && 0.1f < g_clock.t - p->tFloor)
+        {
+            // A script can fix Sly to a moving parent instead of a floor (the Holland
+            // truck lock and the handoff to the truck). Falling would cancel his
+            // reach and let air control brake the parent's motion in world space.
+            const SOST* body = p->palo->paloParent ? Psost(p->palo) : nullptr;
+            if (!body || body->cnstrLin.kind != 3) SetJumpKind(&p->jump, 0, 0, 0);
+        }
         switch (p->jts)
         {
         case Jump: UpdateJumpTransitions(&p->jump); break;     // 0x1B9020
