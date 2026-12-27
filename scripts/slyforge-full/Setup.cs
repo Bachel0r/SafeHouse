@@ -592,7 +592,7 @@ internal sealed class PreviewWindow : Form
         caption.Text = T("INSTALLATIEMAP", "INSTALL FOLDER");
         decimal gb = Math.Ceiling(Pins.Space / 100000000m) / 10m;
         size.Text = gb.ToString("0.0", CultureInfo.GetCultureInfo(T("nl-NL", "en-US"))) +
-            T(" GB nodig", " GB required");
+            T(" GB vrije schijfruimte", " GB free disk space");
         location.AccessibleName = displayPath;
         note.Text = updating ?
             T("Je projecten en koppelingen blijven behouden. De vorige versie gaat naar een herstelmap.",

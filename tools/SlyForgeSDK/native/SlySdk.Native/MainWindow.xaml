@@ -1577,7 +1577,7 @@
                         </Grid.Resources>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <StackPanel>
-                            <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                            <Border x:Name="ScriptToolbar" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
                                 <WrapPanel x:Name="ScriptActions" Margin="4,2">
                                     <TextBlock x:Name="HelpFileLabel" MaxWidth="225" Foreground="{StaticResource Muted}" VerticalAlignment="Center"
                                                Margin="4,2,8,2" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
@@ -1633,6 +1633,21 @@
                                         </Button>
                                     </StackPanel>
                                 </Grid>
+                            </Border>
+                            <Border x:Name="ShaderBar" Visibility="Collapsed" Background="{StaticResource Panel}"
+                                    BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                                <StackPanel Margin="6,2">
+                                    <WrapPanel>
+                                        <Button Style="{StaticResource ToolbarIcon}" Click="OpenFindBar" ToolTip="{Binding ToolTip, ElementName=LocalFindButton}"><Path Style="{StaticResource Glyph}" Data="{StaticResource SearchIcon}" Stroke="{StaticResource AccentHover}" Width="14" Height="14"/></Button>
+                                        <Button Style="{StaticResource ToolbarIcon}" Click="ToggleCodeWrap" ToolTip="{Binding ToolTip, ElementName=WrapCodeButton}"><Path Style="{StaticResource Glyph}" Data="{StaticResource SourceWrapIcon}" Stroke="{StaticResource AccentHover}" Width="14" Height="14"/></Button>
+                                        <Button x:Name="CheckShaderButton" Click="CheckShaderClick" Style="{StaticResource Primary}"
+                                                Margin="0,2,5,2" Padding="9,3"/>
+                                        <Button x:Name="ShaderExamplesButton" Click="ShaderExamples" Padding="8,3" Margin="0,2,5,2"/>
+                                        <Button x:Name="ShaderHelpButton" Click="ShaderHelp" Padding="8,3" Margin="0,2,5,2"/>
+                                        <TextBlock x:Name="ShaderSize" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="4,2"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="ShaderFeedback" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="2,1,2,2"/>
+                                </StackPanel>
                             </Border>
                             <local:SourceFindBar x:Name="LocalFindBar"/>
                             <Border x:Name="NativeSourceContext" Visibility="Collapsed" Background="{StaticResource Panel}"

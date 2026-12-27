@@ -9,7 +9,7 @@ Get SafeHouse from [this repository's releases](https://github.com/FridiNaTor1/S
 
 A mod with program code runs inside a sandbox: it can only do what you allowed in the review, and it cannot reach your files, other programs or the internet. Its own progress is kept apart from your saved games, which still load without the mod.
 
-**The sample mods and the SlyForge tools below are made and published by [Mr Shakos](https://github.com/Mr-Shakos/SafeHouse/releases/tag/sly3-slyforge-v1.0.0-windows-r2)**, not by this repository's releases.
+Mr-Shakos publishes [SlyForge Studio and its sample mods](https://mr-shakos.github.io/SafeHouse/slyforge/) separately from the game. [Download the editor](https://mr-shakos.github.io/SafeHouse/slyforge/#download) or [pick a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods).
 
 ## Try the included Astra Jetpack Pro
 
@@ -24,6 +24,14 @@ A previous Survey Jetpack installation or offer also counts as a choice. SafeHou
 A launcher built with only native gadget support can include a simpler version of Astra. This version uses native flight and does not run the WebAssembly program. That option is specific to the bundled sample. A third-party mod that requires program code still needs the behavior runtime.
 
 ## Choose a package
+
+[Get the five dual-region samples](../downloads/slyforge-sdk/universal/README.md) for Astra Jetpack Pro, Survey Jetpack, Canal Coupe, Canal Taxi and NPC Arena. Each mod uses one file for Europe and USA. Enable just one jetpack at a time. Check that the game supports the features your mod uses, especially WebAssembly on mobile devices and consoles.
+
+[Studio 1.1.0 for Windows and the Venice Canal examples](../downloads/slyforge-sdk/Studio.md) include editable projects. For a canal look, enable only Blue Hour or Afterglow and enter **04 · v_canal**. The Venice hub is a different level. You need a game build with level atmosphere support.
+
+**Custom GLSL** · Open [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), choose an example and select **Get mod**. Import and enable the package. In a compatible Windows x64 game, choose **Shaders → Studio Look**. The project occupies the `shader-engine` slot. Keep a copy of your previous package before replacing it. [Edit the source in Studio](../downloads/slyforge-sdk/samples/shader-studio/README.md).
+
+### Earlier packages by disc edition
 
 | Mod | PAL disc | USA disc |
 | --- | --- | --- |

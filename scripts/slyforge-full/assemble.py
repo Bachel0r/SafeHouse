@@ -12,10 +12,12 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
+import stage_shaderc
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "slyforge"))
 import workbench as wb
-from bundle import BINARIES, checked, digest
+from bundle import BINARIES, authoring_files, checked, digest, verify_authoring_files
 
 WORK, TEMP = wb.WORK, wb.TEMP
 SHA = os.environ["GITHUB_SHA"]
@@ -57,6 +59,7 @@ EXAMPLES = {
 PROJECTS = {f"Samples/{folder}/{file}" for folder, (file, _) in EXAMPLES.items()}
 PACKAGES = {name + ".sly3mod" for _, name in EXAMPLES.values()}
 ASTRA = "astra-jetpack-pro.sly3mod"
+GLSL = "shader-engine.sly3mod"
 REQUIRED = NATIVE | PROJECTS | {"SlyForge.Project.ico", "GuestSDK/include/sly/sdk.h", "GuestSDK/sly-validate.exe",
                      "licenses/nlohmann-json.txt",
                      "licenses/LLVM.txt", "licenses/libxml2.txt", "licenses/MoonSharp.txt",
@@ -124,7 +127,7 @@ def unpack(label, dest, prefix, origin):
             file.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info) as inp, file.open("xb") as out:
                 shutil.copyfileobj(inp, out, 1024**2)
-    if label != "host":
+    if label in ("studio", "portable"):
         stamp = (dest / "BUILD.txt").read_text(encoding="utf-8").splitlines()
         checked(stamp.count("Source commit " + SHA) == 1, "wrong Workbench revision")
 
@@ -143,13 +146,15 @@ def list_files(folder):
 
 def validate_studio():
     files = list_files(STUDIO)
+    authoring = authoring_files(wb.SDK)
+    verify_authoring_files(STUDIO, wb.SDK)
     checked(not (REQUIRED - files.keys()), "missing Studio files " + str(sorted(REQUIRED - files.keys())))
     for name in NATIVE | {"SlySdk.exe", "SlyForge.Cli.exe", "GuestSDK/sly-validate.exe"}:
         amd64(files[name])
     for name, expected in BINARIES.items():
         checked(digest(files["Toolchain/wasm32/bin/" + name]) == expected, "compiler " + name)
     for name, file in files.items():
-        if name in REQUIRED:
+        if name in REQUIRED or name in authoring:
             checked(file.stat().st_size, name)
             continue
         if re.fullmatch(r"(?:ICSharpCode\.AvalonEdit|MoonSharp\.Interpreter|CommunityToolkit\.[a-z.]+|"
@@ -166,6 +171,35 @@ def validate_studio():
     for path in (STUDIO / "GuestSDK/include").rglob("*"):
         if path.is_file():
             checked(sha(path) == sha(wb.SDK / "guest" / path.relative_to(STUDIO / "GuestSDK")), "header " + path.name)
+
+
+def add_shader_example(root):
+    # This project is rebuilt for the same commit by Workbench. Bind both
+    # the loose checkout and the package's live shader sources to its snapshot.
+    sample = root / "samples/shader-studio"
+    payload = WORK / "glsl"
+    project = "Studio Look.slyn"
+    stages = {"screen.vert", "post.frag", "common.glsl"}
+    loose = {"manifest.json", "src/main.cpp"} | {"src/" + f for f in stages}
+    checked(set(list_files(payload)) == {GLSL, project} | {"source/" + f for f in loose},
+            "unexpected GLSL sample files")
+    checked(sha(payload / project) == sha(sample / project), "wrong shader project revision")
+    with zipfile.ZipFile(payload / project) as workspace, zipfile.ZipFile(payload / GLSL) as mod:
+        checked({f for f, _ in members(workspace)} == loose | {"mod.json"}, project)
+        checked({f for f, _ in members(mod)} == {"mod.json", "binaries/main.wasm"}, GLSL)
+        for path in loose:
+            data = (payload / "source" / path).read_bytes()
+            checked(data == workspace.read(path) == (sample / path).read_bytes().replace(b"\r\n", b"\n"),
+                    "shader checkout " + path)
+        wasm = mod.read("binaries/main.wasm")
+        key = b"slyforge.shaders.1"
+        checked(wasm.count(key) == 1 and json.loads(wasm.split(key)[1]) == {
+            "studio-look": {f: workspace.read("src/" + f).decode("utf-8") for f in stages}},
+            "packaged shader source")
+    dest = STUDIO / "Samples/shader-studio"
+    shutil.copytree(payload / "source", dest)
+    shutil.copyfile(payload / project, dest / project)
+    shutil.copyfile(payload / GLSL, STUDIO / "Packages" / GLSL)
 
 
 def add_examples():
@@ -219,6 +253,7 @@ def add_examples():
                 checked(model.read_bytes() == z.read("editor/jetpack/source.glb"), "Astra editable model")
                 shutil.copyfile(model, path / model.name)
         checked(json.loads((path / "manifest.json").read_bytes())["id"] == mod_id, folder)
+    add_shader_example(root)
 
 
 def validate_host(run):
@@ -239,6 +274,8 @@ def validate_host(run):
             all(re.fullmatch(r"[a-z0-9+_.-]+\.dll", d, re.I) for d in deps), "host dependency names")
     binaries = {"Sly3-Release.exe", "SlyForgeWorldEditor.dll", "safehouse.exe"}
     checked(not set(deps) & binaries, "unexpected host dependency")
+    checked(stage_shaderc.DLL in deps, "missing Vulkan shader compiler in playtest-dependencies.txt")
+    stage_shaderc.verify(folder)
     for name in binaries | set(deps):
         amd64(folder / name)
     regular = {"BUILD.txt", "portable.txt", "SHA256SUMS.txt", "bin/playtest-dependencies.txt"}
@@ -286,11 +323,14 @@ def publish_editor(deps):
         links["GuestRuntime/" + name] = "WorldEditor/" + name
     shutil.copyfile(editor / "licenses/WAMR/LICENSE", guest / "WAMR-LICENSE.txt")
     links["GuestRuntime/WAMR-LICENSE.txt"] = "WorldEditor/licenses/WAMR/LICENSE"
+    for file in sorted((editor / stage_shaderc.NOTICES).glob("*.txt")):
+        name = file.relative_to(editor).as_posix()
+        links["GuestRuntime/" + name] = "WorldEditor/" + name
     shutil.copytree(STUDIO / "Toolchain/wasm32", WORK / "wasm32")
     shutil.copyfile(STUDIO / "GuestSDK/sly-validate.exe", wb.VALIDATOR)
     (WORK / "global.json").write_text(json.dumps({"sdk": {"version": "9.0.321", "rollForward": "disable"}}))
     built = wb.publish("native/SlySdk.Native/SlySdk.Native.csproj", "bound-editor",
-                       "-p:IncludeSlyForgePlaytest=true", "-p:IncludeSlyForgeAuthoringSamples=false",
+                       "-p:IncludeSlyForgePlaytest=true", "-p:IncludeSlyForgeAuthoringSamples=true",
                        f"-p:WorldEditorDirectory={editor}", f"-p:GuestRuntimeDirectory={guest}",
                        f"-p:SafeHouseBridgePath={STUDIO / 'SlySafeHouseBridge.dll'}",
                        f"-p:SafeHouseSourceDirectory={wb.ROOT / 'Sly3-Release'}")
@@ -300,6 +340,7 @@ def publish_editor(deps):
         checked(original == current, f"Different WPF dependencies in {suffix}")
     for directory in ("WorldEditor", "GuestRuntime"):
         checked(sha(built / directory / "Sly3-Release.exe") == sha(editor / "Sly3-Release.exe"), directory)
+        checked(sha(built / directory / stage_shaderc.DLL) == sha(editor / stage_shaderc.DLL), directory)
     for name, path in list_files(built / "GuestSDK").items():
         checked(sha(path) == sha(STUDIO / "GuestSDK" / name), "different editor guest file " + name)
     shutil.copyfile(built / "SlySdk.dll", STUDIO / "SlySdk.dll")
@@ -314,7 +355,7 @@ def payload(links):
         records[target.lower()] = (hashcode, str(size), kind, member, target)
 
     files = list_files(STUDIO)
-    with zipfile.ZipFile(DATA / "Studio.zip", "x", compression=zipfile.ZIP_DEFLATED, compresslevel=5) as z:
+    with zipfile.ZipFile(DATA / "Studio.zip", "x", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name, file in sorted(files.items()):
             safe(name)
             z.write(file, name)
@@ -411,6 +452,7 @@ def smoke(folder):
     for name in ("WorldEditor", "GuestRuntime"):
         path = staged / name / "Sly3-Release.exe"
         checked(sha(path) == sha(HOST / "bin/Sly3-Release.exe"), name)
+        wb.run(sys.executable, "-I", HERE / "stage_shaderc.py", "check", path.parent, timeout=60)
     amd64(staged / "Blender/blender.exe")
     version = subprocess.check_output([staged / "Blender/blender.exe", "--version"], cwd=staged, timeout=60)
     checked(b"Blender 4.5.18" in version, "bundled Blender version")
@@ -427,13 +469,13 @@ def smoke(folder):
             not (empty / "missing.sfb").exists(), "embedded skin reader must reject missing game data")
     wb.run(staged / "SlyForge.Cli.exe", "doctor", cwd=staged)
     cli = PORTABLE / "SlyForge.Portable.exe"
-    for name in sorted(PACKAGES | {ASTRA}):
+    for name in sorted(PACKAGES | {ASTRA, GLSL}):
         package = staged / "Packages" / name
         report = wb.run(cli, "inspect", package, "--region", "both", capture=True)
         checked(report["regions"] == ["Europe", "USA"] and report["capabilities"]["inspection"] == "validated-package"
                 and report["id"] == package.stem and sha(package) == sha(STUDIO / "Packages" / name),
                 "PAL and USA package " + name)
-    wb.note("Verified all five sample projects against their checkouts and all five dual-region packages.")
+    wb.note("Verified all six sample projects against their checkouts and all six dual-region packages.")
     wb.smoke_ui(staged, "model-studio", "checks.txt")
     wb.test_levels(staged, cli)
     wb.test_workbench(staged, cli)
@@ -447,6 +489,7 @@ def main():
     checked(shutil.disk_usage(WORK).free > 7 * 1024**3, "available space on the assembly runner")
     unpack("studio", STUDIO, wb.STUDIO + "/", origin)
     unpack("portable", PORTABLE, wb.PORTABLE + "/", origin)
+    unpack("glsl", WORK / "glsl", "", origin)
     unpack("host", HOST, "", origin)
     validate_studio()
     add_examples()

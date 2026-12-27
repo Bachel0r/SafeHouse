@@ -176,6 +176,7 @@ struct Effect {
         poll=now+std::chrono::milliseconds(600);
         bool manual=std::exchange(browser.refresh,false);
         bool persist=std::exchange(browser.persist,false);
+        bool edited=false;
         try {
             if(!manual) {
                 auto selected=browser.library.selection();
@@ -189,6 +190,7 @@ struct Effect {
             Sources files;
             if(!id.empty()) files=browser.library.load(id);
             if(!manual && attempted && files==*attempted) return;
+            edited=true;
             attempted=files;
             if(!running || files!=*running) {
                 // Compile first. A failed edit leaves the previous program bound.
@@ -211,7 +213,10 @@ struct Effect {
                 browser.saved=browser.requested;
             }
         } catch(const std::exception& e) {
-            if(browser.message.empty() || manual)
+            // An atomic file replacement may briefly leave no file. Retry
+            // the next read even if the restored bytes match the last edit.
+            if(!edited) attempted.reset();
+            if(browser.message.empty() || manual || edited)
                 std::fprintf(stderr,"shader-engine: rejected %.768s, active=%s\n",e.what(),browser.active.c_str());
             browser.message=uiText().error;
         }

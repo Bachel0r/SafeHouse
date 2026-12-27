@@ -160,6 +160,9 @@ public partial class MainWindow
                 !cts.IsCancellationRequested && PermissionProposalCurrent(proposal))
                 ReportGuestPermissions(proposal, error.Message);
             else LogBuild(error.Message,OutputLevel.Error);
+            if (session == projectSession && project != null && GuestShaders.Present(project)
+                && Regex.IsMatch(error.Message, @"(?:screen\.vert|common\.glsl|post\.frag):\d+:"))
+                ReportShaderError(error.Message);
             var match=Regex.Match(error.Message,@"(?m)^(src|include)[/\\]([^:\r\n]+):(\d+):\d+: (?:fatal )?error:");
             if(match.Success && session==projectSession && int.TryParse(match.Groups[3].Value,out int line)) {
                 var path=match.Groups[1].Value+"/"+match.Groups[2].Value;

@@ -430,6 +430,30 @@ int PhysCheckMain(const std::vector<std::string>& args);  // physcheck.cpp
 
 #include "gl.h"
 #include "../platform/gl_context.h"
+#if defined(_WIN32) && SLY3_EDITOR && defined(CANE_VULKAN) && defined(SLY_RUNTIME_WASM)
+#include "shader_compile.h"
+// Offline Studio check. Read the three named stages from a temporary working
+// directory. No renderer, mod activation, game data or user profile is needed.
+static int CheckStudioGLSL()
+{
+    namespace packs = slyforge::packs;
+    try {
+        const packs::Sources files{
+            packs::read("screen.vert", 16384), packs::read("common.glsl", 16384),
+            packs::read("post.frag", 16384)
+        };
+        auto code = packs::prepare(files, true);
+        packs::Compiler compiler;
+        compiler.build(code.vs, 0);
+        compiler.build(code.fs, 1);
+        std::puts("slyforge-glsl/1");
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%.1024s\n", e.what());
+        return 1;
+    }
+}
+#endif
 // --gl-selftest [--out PNG]: the game's renderer as it starts for play (the window, the context: Metal on Apple,
 // OpenGL / Vulkan elsewhere, every program built), a few presented frames of a known colour, the scene target read
 // back (and written to PNG). No game data. The iOS CI starts it from the launcher as Play does (ios_app.mm,
@@ -504,6 +528,11 @@ static int GlSelfTestCommand(const std::string& out)
 int main(int argc, char** argv)
 {
 #if defined(_WIN32) && SLY3_EDITOR
+#if defined(CANE_VULKAN) && defined(SLY_RUNTIME_WASM)
+    if (argc == 2 && !std::strcmp(argv[1], "--editor-glsl-check")) {
+        return CheckStudioGLSL();
+    }
+#endif
     // Keep model inspection separate from gameplay, mod discovery and user settings.
     if (argc == 2 && !std::strcmp(argv[1], "--editor-skin-support")) {
         std::puts("slyforge-skin/1");

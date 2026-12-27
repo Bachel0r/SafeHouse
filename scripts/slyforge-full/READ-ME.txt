@@ -2,6 +2,9 @@ SlyForge Studio | Windows x64 preview
 
 Nederlands
 
+De ZIP is gecomprimeerd. De ruimte die Setup vermeldt is de vrije
+schijfruimte voor de installatie, inclusief tijdelijke werkruimte.
+
 1. Controleer de SHA-256 van het gedownloade ZIP-bestand aan de hand van de
    bijbehorende GitHub Actions-samenvatting. Pak de hele ZIP uit in een
    korte lokale map. Laat Setup.exe, Payload en Source bij elkaar staan.
@@ -40,6 +43,9 @@ tijdelijke bestanden. Een koppeling op een omgeleid bureaublad kun je na
 het verwijderen van Studio zelf wissen.
 
 English
+
+The ZIP is compressed. Setup shows the free disk space needed to install
+Studio, including temporary working space.
 
 1. Compare the downloaded ZIP's SHA-256 with the corresponding GitHub Actions
    summary. Extract the entire archive into a short local path. Keep Setup.exe,

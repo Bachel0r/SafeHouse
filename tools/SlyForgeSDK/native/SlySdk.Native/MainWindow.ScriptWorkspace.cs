@@ -28,6 +28,7 @@ public partial class MainWindow
         SafeHouseSpliceScripts.IsSource(path)
         || SafeHouseGadgetDefinitions.IsSource(path)
         || IsNativeSource(path)
+        || GuestShaders.Source(path)
         || path == "manifest.json"
         || path == SafeHouseVehicleAppearance.ProjectPath
         || (path.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase) && IsLuaSource(path))
@@ -218,6 +219,9 @@ public partial class MainWindow
             : IsRuntimeReference(sourcePath)
             ? T("Doorzoek de C++-referentie via de zoekbalk. Koppel de SafeHouse-bron om enginecode te bewerken.",
                 "Search the C++ reference with the search bar. Connect SafeHouse source to edit the engine code.")
+            : GuestShaders.Source(sourcePath)
+            ? T("GLSL · Bewerk post.frag, controleer je shader en test met F5.",
+                "GLSL · Edit post.frag, check your shader and press F5 to test.")
             : sourcePath is { } native && IsNativeSource(native)
             ? T("Ctrl+Spatie voor suggesties. F12 zoekt definities in de projectbron.",
                 "Ctrl+Space shows suggestions. F12 finds definitions in the project source.")
@@ -229,7 +233,15 @@ public partial class MainWindow
             ? T("Bewerk de JSON-waarden en controleer het project.", "Edit the JSON values and validate the project.")
             : T("Geen Lua-functies gevonden.", "No Lua functions found.");
         if (jsonFile && query.Length > 0) SymbolEmpty.Text = T("Geen overeenkomende velden.", "No matching fields.");
-        if (IsGuestProject && sourcePath is { } guestFile && (GuestWorkspace.Source(guestFile) || SdkHeaders.Is(guestFile)))
+        if (GuestShaders.Source(sourcePath))
+        {
+            symbols = CodeEditor.Document.Lines
+                .Select(line => (line.LineNumber, Match: System.Text.RegularExpressions.Regex.Match(
+                    CodeEditor.Document.GetText(line), @"^\s*(?:void|bool|u?int|float|[biu]?vec[234]|mat[234])\s+(\w+)\s*\(")))
+                .Where(x => x.Match.Success && x.Match.Groups[1].Value.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .Select(x => new CodeSymbol(x.Match.Groups[1].Value, "", x.LineNumber, Cpp:true)).ToArray();
+        }
+        else if (IsGuestProject && sourcePath is { } guestFile && (GuestWorkspace.Source(guestFile) || SdkHeaders.Is(guestFile)))
         {
             symbols = ReadProjectOutline(guestFile, currentDocument:true)
                 .Where(x=>x.Name.Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();

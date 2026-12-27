@@ -121,7 +121,7 @@ public partial class MainWindow
             creation.Name.Text = T("Mijn HUD", "My HUD");
         }
         if (creation.Dialog.ShowDialog() != true || creation.Templates.SelectedItem is not ModKind kind) return;
-        if (kind.Id is "wasm" or "wasm-c" or "ui-workshop" or "hud-designer")
+        if (kind.Id is "wasm" or "wasm-c" or "ui-workshop" or "hud-designer" or "glsl")
         {
             var location = new Microsoft.Win32.OpenFolderDialog { Title = T("Kies de bovenliggende projectmap", "Choose the parent folder") };
             if (location.ShowDialog(this) != true) return;
@@ -136,11 +136,14 @@ public partial class MainWindow
                 Open(kind.Id switch
                 {
                     "wasm-c" => GuestWorkspace.CreateC(file, author),
+                    "glsl" => GuestWorkspace.CreateRecovered(GuestShaders.Starter(name, author), file),
                     "hud-designer" => CreateHudProject(file, author),
                     "ui-workshop" => GuestWorkspace.Create(file, author: author, uiWorkshop: true),
                     _ => CreateGuestStarter(file, author)
                 });
                 if (kind.Id == "hud-designer") OpenHudDesigner();
+                if (kind.Id == "glsl" && project?.Entries.ContainsKey(GuestShaders.Fragment) == true)
+                    OpenText(GuestShaders.Fragment);
             }
             return;
         }
@@ -201,6 +204,10 @@ public partial class MainWindow
                 "Maak je eigen Pulse Workshop met een bewegende meter, kleuren en menubesturing. Open src/main.cpp om het uiterlijk te wijzigen. Test met F5 en houd L3 ingedrukt terwijl je op L1 tikt.",
                 "Build your own Pulse Workshop with an animated meter, colors and menu controls. Edit src/main.cpp to change the design. Press F5, then hold L3 and tap L1 during gameplay."),
                 "scripts", ModKindGroup.Starter),
+            new("glsl", "Shader Studio · GLSL", ShortcutTip(
+                "Schrijf je eigen schermfilter in post.frag. Controleer de code, test met F5 en exporteer voor PAL en USA. In SafeHouse gebruikt dit project de plek van Shader Engine.",
+                "Write a screen effect in post.frag. Check the code, test with F5 and export for PAL and USA. This project uses the Shader Engine slot in SafeHouse."),
+                "scripts", ModKindGroup.Starter),
             .. ModKinds().OrderBy(k => k.Group)];
         var labelTemplate = (DataTemplate)FindResource("ModTemplateLabel");
         var categories = new ListBox
@@ -209,8 +216,8 @@ public partial class MainWindow
             ItemsSource = new[]
             {
                 new TemplateCategory(T("Alle sjablonen", "All templates"), null),
-                new TemplateCategory(T("Code en HUD","Code and HUD"), ["wasm","wasm-c","hud-designer","ui-workshop","lua","hud"]),
-                new TemplateCategory(T("Levels en missies","Levels and missions"), ["world","missions","lighting","water","replace-model"]),
+                new TemplateCategory(T("Code en HUD","Code and HUD"), ["wasm","wasm-c","hud-designer","ui-workshop","glsl","lua","hud"]),
+                new TemplateCategory(T("Levels en missies","Levels and missions"), ["world","missions","lighting","water","glsl","replace-model"]),
                 new TemplateCategory(T("Modellen en UV","Models and UV"), ["model-project","material-preview","characters","player-model","textures","replace-model"]),
                 new TemplateCategory(T("Voertuigen","Vehicles"), ["ship","rc-vehicle"]),
                 new TemplateCategory(T("Gadgets","Gadgets"), ["stock-gadget","gadgets"]),
@@ -411,7 +418,7 @@ public partial class MainWindow
         void Describe()
         {
             var selected = templates.SelectedItem as ModKind;
-            bool wasm = selected?.Id is "wasm" or "wasm-c" or "ui-workshop" or "hud-designer";
+            bool wasm = selected?.Id is "wasm" or "wasm-c" or "ui-workshop" or "hud-designer" or "glsl";
             setup.Describe(wasm, selected != null, selected != null && UsesOriginalEdition(selected.Id));
             helloWorld.Visibility = wasm || selected == null ? Visibility.Collapsed : Visibility.Visible;
             create.Content = wasm ? T("Kies map…","Choose folder…") : T("Project maken","Create project");
@@ -419,6 +426,7 @@ public partial class MainWindow
             {
                 null => "",
                 "wasm-c" => "C · .sly3mod · PAL + USA",
+                "glsl" => "GLSL · .sly3mod · PAL + USA",
                 "wasm" => "C++ · .sly3mod · PAL + USA",
                 "ui-workshop" or "hud-designer" => "C++ · ui.draw + ui.input · PAL + USA",
                 var id when UsesOriginalEdition(id) =>

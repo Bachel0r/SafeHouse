@@ -25,7 +25,7 @@ internal static class GuestBuild
         internal bool SeaLaunch { get; init; }
         internal GuestLibrary.Info? BuiltInfo { get; init; }
         internal GuestAtmosphere.Entry[] Atmospheres { get; init; } = [];
-        internal bool RequiresLibrary => SeaLaunch || HasDependencies || HasServices || ReadsEntities || UsesCamera || HasLevelParts || Atmospheres.Length != 0 || UiDraw || UiInput || GadgetRead || UsesCommands;
+        internal bool RequiresLibrary => BuiltInfo?.Id == GuestShaders.Id || SeaLaunch || HasDependencies || HasServices || ReadsEntities || UsesCamera || HasLevelParts || Atmospheres.Length != 0 || UiDraw || UiInput || GadgetRead || UsesCommands;
     }
 
     // Both compiled and imported packages must match their declared permissions.
@@ -129,6 +129,12 @@ internal static class GuestBuild
         Action<GuestLibrary.Info, GuestModuleReport>? observeImports = null)
     {
         byte[] meta=Metadata(project,out var info,out var levels);
+#if SLYFORGE_DESKTOP_GLSL
+        if (GuestShaders.Present(project) && File.Exists(SafeHouseInstallations.BundledRuntimePath)) {
+            await GuestShaders.Check(project, token);
+            log("GLSL · Vulkan validation OK");
+        }
+#endif
         if(info.Kind=="jetpack" && info.Abi=="behavior.2")
             GuestBehavior.CheckMenuIcons(GuestLibrary.Object(project.Entries[$"files/Gadgets/Definitions/{info.Id}/ability.json"],32));
         ws.CheckDisk();
@@ -146,11 +152,12 @@ internal static class GuestBuild
             foreach(var (name,content) in snapshot) {
                 if(!File.ReadAllBytes(ws.Safe(name)).AsSpan().SequenceEqual(content))
                     throw new IOException("Unsaved or changed source: "+name);
-                File.WriteAllBytes(Path.Combine(root,name),content);
+                if (!GuestShaders.Source(name)) File.WriteAllBytes(Path.Combine(root,name),content);
             }
-            tools.WriteOverlay(root,snapshot.Select(x=>x.Key));
+            var native = snapshot.Where(x => !GuestShaders.Source(x.Key)).ToArray();
+            tools.WriteOverlay(root,native.Select(x=>x.Key));
             var objects=new List<string>();
-            foreach(var (name,_) in snapshot.Where(x=>x.Key.StartsWith("src/"))) {
+            foreach(var (name,_) in native.Where(x=>x.Key.StartsWith("src/"))) {
                 string obj="unit"+objects.Count+".o";
                 log("Compiling "+name);
                 var output=await Run(tools.Compiler,root,[..Flags(root,name.EndsWith(".c")),"-ivfsoverlay",GuestToolchain.Overlay,"-c",name,"-o",obj],cancel);
@@ -166,7 +173,8 @@ internal static class GuestBuild
             await Run(tools.Linker,root,[..LinkOptions[4..].Split(','),..objects,"--start-lib","memory.o","--end-lib","-o","main.wasm"],cancel);
             var wasm=Path.Combine(root,"main.wasm");
             if(new FileInfo(wasm).Length>8388608) throw new InvalidDataException("Guest exceeds 8 MiB.");
-            byte[] binary=File.ReadAllBytes(wasm);
+            byte[] binary=GuestShaders.Attach(project,info,File.ReadAllBytes(wasm));
+            if (GuestShaders.Present(project)) log("GLSL · Studio Look · screen.vert + common.glsl + post.frag");
             try { log((await Run(tools.Validator,root,ValidatorFlags(info),cancel,binary)).Trim()); }
             catch (InvalidDataException) when (observeImports != null)
             {

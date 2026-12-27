@@ -238,13 +238,20 @@ jobs:
           for name in ['Sly3-Release.exe', 'SlyForgeWorldEditor.dll', manifest.name, *deps]:
               shutil.copy2(editor / name, host / name)
           shutil.copy2(build / 'bin/safehouse.exe', host)
+          shutil.copytree(editor / 'licenses', host / 'licenses')
+          # Vulkan loads shaderc dynamically. It is absent from PE import tables.
+          shaderc = Path('scripts/slyforge-full/stage_shaderc.py').resolve()
+          if 'shaderc_shared.dll' in {d.lower() for d in deps}:
+              raise SystemExit('Unexpected second shaderc provider')
+          subprocess.run([sys.executable, '-I', shaderc, 'stage', host], check=True, timeout=360)
+          deps.append('shaderc_shared.dll')
+          (host / manifest.name).write_text('\n'.join(deps) + '\n', encoding='utf-8')
           for binary in [*host.glob('*.exe'), *host.glob('*.dll')]:
               with binary.open('rb') as pe:
                   pe.seek(0x3c)
                   pe.seek(int.from_bytes(pe.read(4), 'little'))
                   if pe.read(6) != b'PE\0\0\x64\x86':
                       raise SystemExit('Expected Windows AMD64 machine type in ' + binary.name)
-          shutil.copytree(editor / 'licenses', host / 'licenses')
           shutil.copytree('licenses', host / 'licenses/common')
           for name, src in {
               'WAMR': build / '_deps/sly3_wamr-src/LICENSE',
@@ -276,7 +283,32 @@ jobs:
               result.check_returncode()
               return result.stdout.strip()
 
+          invoke(sys.executable, '-I', shaderc, 'check', runtime)
           game, launcher = runtime / 'Sly3-Release.exe', runtime / 'safehouse.exe'
+          stages = scratch / 'GLSL source'
+          stages.mkdir()
+          def validate_glsl(fragment, expected=None, common=''):
+              for name, text in [('screen.vert', 'vec2 sfVertex(vec2 uv) { return uv; }'),
+                                 ('common.glsl', common), ('post.frag', fragment)]:
+                  (stages / name).write_bytes(text.encode('utf-8'))
+              proc = subprocess.run([game, '--editor-glsl-check'], cwd=stages, timeout=30,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              print('Shader Studio:', proc.stdout.strip())
+              if expected is None:
+                  if proc.returncode or 'slyforge-glsl/1' not in proc.stdout:
+                      raise SystemExit('GLSL validator did not accept valid source')
+              elif proc.returncode != 1 or expected not in proc.stdout:
+                  raise SystemExit('Expected GLSL diagnostic ' + expected)
+          header = 'vec3 sfShade(vec3 rgb, vec2 uv){\n'
+          validate_glsl(header + 'return rgb;}')
+          validate_glsl(header + 'for(int i=0;i<8;i++){rgb+=sfSample(uv + pixel*float(i));}return rgb/9.0;}')
+          validate_glsl(header + 'for(int i=0;i<9;++i){rgb+=rgb;}return rgb;}', 'post.frag:2:')
+          validate_glsl(header + 'while(true){rgb+=rgb;}return rgb;}', 'post.frag:2:')
+          validate_glsl(header + 'return missingValue;}', 'post.frag:2:')
+          validate_glsl(header + 'return rgb;}', 'common.glsl:2:', '// helper\nuniform float secret;')
+          validate_glsl(header + 'return rgb;}', 'common.glsl:1:', 'vec3 tint(){return missingName;}')
+          validate_glsl(header + 'return rgb;}', common=' ' * 16384)
+          validate_glsl(header + 'return rgb;}' + ' ' * 16384, 'File too large')
           commit = os.environ['GITHUB_SHA']
           if '(' + commit[:8] + ')' not in invoke(launcher, '--version'):
               raise SystemExit('Unexpected launcher revision')
@@ -315,6 +347,7 @@ jobs:
               f'SlyForge Windows x64 development host\nCommit {commit}\n'
               f'Run {os.environ["GITHUB_RUN_ID"]} attempt {os.environ["GITHUB_RUN_ATTEMPT"]}\n'
               'LLVM/MinGW 20260616 UCRT, glslang 16.7.0, Vulkan and OpenGL, WAMR\n'
+              'Vulkan GLSL: Silk.NET.Shaderc.Native 2.23.0 x64 (see bin/licenses/shaderc).\n'
               'Development host only. No installer, extractor, separate .NET reviewer or game data.\n'
               'Requires your own extracted game. For Studio, copy bin to WorldEditor excluding safehouse.exe.\n',
               encoding='utf-8')

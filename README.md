@@ -15,6 +15,7 @@
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
+  <a href="https://mr-shakos.github.io/SafeHouse/slyforge/"><b>SlyForge Studio</b></a> ·
   <a href="docs/BUILDING.md">Building</a> ·
   <a href="docs/FAQ.md">FAQ</a> ·
   <a href="https://discord.com/invite/SfvzvMg7Mk">Discord</a>
@@ -40,6 +41,21 @@ Bentley's Hackpack for PlayStation 3.
 Supported discs: Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA, Europe (v1.00 and v2.01), Japan and
 Korea; Sly 3 from the USA (`SCUS-97464`), Europe (`SCES-53409`) and Korea
 (`SCKA-20063`). Bentley's Hackpack uses the USA release (NPUA80882).
+
+## SlyForge Studio for Sly 3
+
+[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Get started](https://mr-shakos.github.io/SafeHouse/slyforge/#start) · [Play a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) · [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [SDK reference](downloads/slyforge-sdk/README.md)
+
+**Astra Jetpack Pro comes pre-installed on supported new SafeHouse installations.**
+Open **Sly 3 → Mods**, review its permissions and enable it when you want to fly.
+You can [remove or restore it](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) at any time.
+
+| What you want to do | Where to start |
+| --- | --- |
+| Make your first mod | [Install Studio on Windows x64](downloads/slyforge-sdk/Studio.md), open a sample and press **F5** to playtest using your own game files. |
+| Design a level or gadget | [Draw patrols and edit lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) or [edit Astra’s model, animation and effects](downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md) with the included tools. |
+| Write a shader | [Try GLSL in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) or open [Studio Look](downloads/slyforge-sdk/samples/shader-studio/README.md) in Studio. |
+| Share your work | Keep the editable `.slyn` project. Export one [`.sly3mod` for PAL and USA](downloads/slyforge-sdk/universal/README.md) and check the target build supports the APIs you use. |
 
 ## Download and play
 
@@ -96,6 +112,7 @@ On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the gam
 - **A debug menu with PC extras:** play as Carmelita, guards and bosses, fly Bentley's RC chopper anywhere, noclip,
   a free camera and warps.
 - **Replay Jobs:** jump back into your favourite jobs.
+- **Astra Jetpack Pro** is an optional, removable starter mod for Sly 3. [Controls and source](downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md).
 - **Every region:** USA (NTSC), both PAL versions in every language, the Japanese Kaitou Sly Cooper 2 and the Korean
   release.
 - **Mod support:** texture, music, dialog, text and movie replacements, texture packs, and a built-in import of the

@@ -33,8 +33,10 @@ This example reads the effective definition after package loading. Pass your exp
 
 ## Code assistance and native builds
 
-1. Open **Settings → Platform Developer → Open engine source…** and choose the checkout containing `Sly3-Release`. You can read and edit the source immediately. **Build runtime** configures a build folder first when needed using the bundled CMake, Ninja and LLVM-MinGW. CMake may download checkout dependencies on the first configuration. **Connect SafeHouse build folder…** reuses a folder with `CMakeCache.txt`.
-2. In a Jetpack project, open **Flight behavior · C++** to edit `gadget.cpp`. Use **Ctrl+Space** for completion and **F12** for definitions. The editor uses `compile_commands.json` from the linked CMake build for checkout-wide completion.
+Studio includes the WebAssembly tools for C++ mods. These extra steps apply to developers editing the game engine.
+
+1. Open **Settings → Platform Developer → Open engine source…** and choose the checkout containing `Sly3-Release`. Use **Connect SafeHouse build folder…** to select a separately configured engine build containing `CMakeCache.txt`. The standard Studio download omits the native engine build tools.
+2. Select your `clangd.exe` under **Settings → C++ language server**. In a Jetpack project, open **Flight behavior · C++** to edit `gadget.cpp`. Use **Ctrl+Space** for completion and **F12** for definitions. The editor uses `compile_commands.json` from the linked CMake build for checkout-wide completion.
 3. **Save engine source** writes to the checkout. **Build runtime** saves open engine edits and compiles `Sly3-Release`. Double-click a compiler diagnostic in the Build Log to jump to its source line. **Test build** mounts the current mod with the resulting executable and the selected game edition.
 
 **Sources** [Sly3-Release/modgadget.h](../../../../Sly3-Release/modgadget.h) · [Sly3-Release/gadget_audio.h](../../../../Sly3-Release/gadget_audio.h) · [Sly3-Release/gadget_attachment.h](../../../../Sly3-Release/gadget_attachment.h) · [Sly3-Release/modlua.h](../../../../Sly3-Release/modlua.h) · [CMakePresets.json](../../../../CMakePresets.json).

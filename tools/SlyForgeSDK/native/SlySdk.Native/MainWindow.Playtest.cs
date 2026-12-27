@@ -673,6 +673,14 @@ public partial class MainWindow
                     var library = result.HasDependencies ? guestModsFolder! :
                         session.CreateSubdirectory("EmptyMods").FullName;
                     var approved = await Task.Run(() => GuestLibrary.StageTest(library, result, game.Region, staged));
+                    if (result.BuiltInfo?.Id == GuestShaders.Id && editSource != null && GuestShaders.Present(editSource))
+                    {
+                        // Only the single-use F5 profile receives a selection. The player's
+                        // regular shader choice and approvals are deliberately untouched.
+                        var preferences = Directory.CreateDirectory(Path.Combine(staged, ".slyforge"));
+                        File.WriteAllText(Path.Combine(preferences.FullName, "shader-engine.json"),
+                            System.Text.Json.JsonSerializer.Serialize(new { selected = GuestShaders.Effect, watch = false, paths = 0 }));
+                    }
                     if (localModel)
                     {
                         stagedVehicle = approved.Single(m => m.Id == requiredProject);
