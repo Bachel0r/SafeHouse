@@ -20,6 +20,7 @@ struct ModVehicleFeedbackSettings
 
 void BeginModVehicleFeedback(const SW* world, ALO* car, const ModVehicleFeedbackSettings& settings);
 void EndModVehicleFeedback(const SW* world, const LO* car);
+bool FModVehicleDeflectsPatrol(const ALO* car, const LO* other);
 void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide);
 // True when the registered vehicle in this world has reached zero native HP.
 bool UpdateModVehicleFeedback(SW* world);

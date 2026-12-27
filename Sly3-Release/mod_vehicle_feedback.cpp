@@ -144,6 +144,11 @@ void PushPatrol(ALO* car, GUARD* guard, const VehicleFeedback::ActorContact& con
     const float length = glm::length(away);
     if (!(length > 0.01f) || !std::isfinite(length)) return;
     away /= length;
+    // Let the patrol slide around the nearer side of the bumper. A straight
+    // shove would leave the guard directly in the path of the next wheel.
+    const glm::vec3 across(-away.y, away.x, 0.f);
+    const float side = glm::dot(PosAloCenter(actor) - PosAloCenter(car), across);
+    away = .6f * away + std::copysign(.8f, side) * across;
     const auto velocity = VelAloPos(actor);
     const float old = glm::dot(velocity, away);
     if (!std::isfinite(old)) return;
@@ -259,6 +264,12 @@ void BeginModVehicleFeedback(const SW* world, ALO* car, const ModVehicleFeedback
 void EndModVehicleFeedback(const SW* world, const LO* car)
 {
     if (SameWorld(world) && car == feedback.car) feedback = {};
+}
+
+bool FModVehicleDeflectsPatrol(const ALO* car, const LO* other)
+{
+    return feedback.car == car && feedback.options.pushGuards && other && other->Cid() == CID_GUARD
+        && SameWorld(g_psw) && DriverOrCoasting(g_psw, feedback.car);
 }
 
 void ObserveModVehicleImpact(ALO* car, const XP& contact, int carSide)
@@ -467,6 +478,7 @@ namespace sly3
 {
 void BeginModVehicleFeedback(const SW*, ALO*, const ModVehicleFeedbackSettings&) {}
 void EndModVehicleFeedback(const SW*, const LO*) {}
+bool FModVehicleDeflectsPatrol(const ALO*, const LO*) { return false; }
 void ObserveModVehicleImpact(ALO*, const XP&, int) {}
 bool UpdateModVehicleFeedback(SW*) { return false; }
 void DrawModVehicleFeedback(SW*) {}

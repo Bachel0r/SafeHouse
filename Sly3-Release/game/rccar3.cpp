@@ -800,6 +800,11 @@ bool FAcceptRcCarContact(ALO* palo, CTMSG* pctm)
     if (FRcCarIgnoresHit(palo, kind)) return false;
     if (!(pctm->grfAccepted & 2)) return false;
     LO* pfrom = pctm->ploSender;
+    // A patrol player-contact row can fire again after the chassis has
+    // already resolved its non-damaging shove. Keep projectiles, scripted
+    // kill events and the original RC car's combat response unchanged.
+    if (kind == 0x200 && !pctm->fKill3 && !pctm->nKill3 && sly3::FModVehicleDeflectsPatrol(palo, pfrom))
+        return false;
     if (pfrom && FIsLoDerivedFrom(pfrom, 0x59) && PloProjectileLauncher(pfrom) == palo) return false;
     palo->SetField3(0, 0x184, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pfrom) & 0xFFFFFFFFu));   // 0x1F4DD8 (the last hit's source)
     const bool fHeavy = kind == 0x2000 || kind == 0x4000;
