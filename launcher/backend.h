@@ -15,6 +15,7 @@
 #include "install.h"
 #ifdef CANE_LAUNCHER_EDITOR
 #include "../platform/shader_packs.h"
+#include "editor/resource_store.h"
 #endif
 #include "user_folders.h"
 #include "process.h"
@@ -1815,7 +1816,9 @@ struct LauncherBackend {
     std::vector<std::string> ps3HdArguments(GameId game) const {
 #ifdef CANE_LAUNCHER_EDITOR
         if (game == GameId::Sly3) {
-            auto path = slyforge::packs::selectedResources(userDir(game) / "Mods");
+            const auto modsRoot = userDir(game) / "Mods";
+            mods::resource::recover(modsRoot);
+            auto path = slyforge::packs::selectedResources(modsRoot);
             if (!path.empty()) return {"--texture-pack", utf8(path)};
         }
 #endif

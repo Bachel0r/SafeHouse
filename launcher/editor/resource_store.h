@@ -212,7 +212,7 @@ struct Transaction {
 
     void record(size_t count) {
         plan["pending"]=count;
-        config::writeAtomic(journal,plan.dump());
+        config::writeAtomic(journal,plan.dump(),true);
     }
     void undo() {
         auto count=plan.at("pending").get<size_t>();

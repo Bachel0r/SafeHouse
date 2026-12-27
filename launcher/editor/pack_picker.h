@@ -17,27 +17,40 @@ class PackPicker {
     std::set<std::string> backups;
     std::string shaderChoice, originalShader;
     bool shaderChanged = false;
+    bool shaderReadable = true;
     void refresh(bool reload) {
         try {
+            error.clear();
             lib.scan();
             if (reload) original=draft=lib.selection();
             managed.clear();
             backups.clear();
             if (lib.resources) {
                 for (const auto& id:lib.ids) {
-                    if (!packsui::occupied(lib.folder()/id/mods::kManifestName)) continue;
-                    auto info=packsui::installed(lib.root,id);
-                    if (info) {
-                        managed.emplace(id,*info);
-                        if (packsui::installed(packsui::backup(lib.root,id),id)) backups.insert(id);
+                    // A legacy or damaged receipt is not a reason to block
+                    // switching to another installed pack or the stock game.
+                    try {
+                        if (!packsui::occupied(lib.folder()/id/mods::kManifestName)) continue;
+                        if (auto info=packsui::installed(lib.root,id)) {
+                            if (packsui::installed(packsui::backup(lib.root,id),id)) backups.insert(id);
+                            managed.emplace(id,*info);
+                        }
+                    } catch (const std::exception& e) {
+                        if (error.empty()) error=id+" · "+resourceError(e);
                     }
                 }
                 slyforge::packs::Library effects;
                 effects.root=lib.root;
-                originalShader=shaderChoice=effects.selection().id;
+                shaderReadable=true;
+                try { originalShader=shaderChoice=effects.selection().id; }
+                catch (const std::exception& e) {
+                    shaderReadable=false;
+                    originalShader.clear();
+                    shaderChoice.clear();
+                    if (error.empty()) error=std::string("Shader Engine · ")+resourceError(e);
+                }
                 shaderChanged=false;
             }
-            error.clear();
             ready=true;
         } catch (const std::exception& e) { error=e.what(); }
     }
@@ -136,14 +149,14 @@ public:
         } else if (auto it=managed.find(draft.id);it!=managed.end()) {
             const auto& info=it->second;
             textWrapped(trf("%u textures · %u material maps",info.textures,info.materials).c_str(),fonts().body,color::text);
-            if (!info.preset.empty() && enabled && supportsPackShaders()) {
+            if (!info.preset.empty() && enabled && shaderReadable && supportsPackShaders()) {
                 bool useShader=shaderChoice==info.preset;
                 if (toggleRow(tr("Use the included shader"),&useShader,title(info.preset).c_str())) {
                     shaderChoice=useShader?info.preset:std::string{};
                     shaderChanged=true;
                 }
                 textWrapped(tr("Only enable shaders from a source you trust."),fonts().caption,color::warning);
-            } else resourceDependency(info,enabled);
+            } else if (shaderReadable) resourceDependency(info,enabled);
             auto request=[&](packsui::Action action) {
                 try {
                     dialog.open(packsui::reviewChange(lib.root,info.id,action),lib.root);
@@ -169,7 +182,7 @@ public:
         if(button(tr("Save"),Tone::Primary)) {
             try {
                 savePackChanges(lib, original, draft, resetMaterials);
-                if (lib.resources && shaderChanged && enabled && supportsPackShaders()) {
+                if (lib.resources && shaderChanged && shaderReadable && enabled && supportsPackShaders()) {
                     Library effects;
                     effects.root=lib.root;
                     auto choice=effects.selection();

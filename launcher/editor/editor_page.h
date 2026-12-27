@@ -92,7 +92,7 @@ public:
         if (!m_loaded) load();
         pollModImport();
         if (!m_error.empty()) m_dropped.clear();
-        if (!m_dropped.empty() && !modBusy() && !m_review.active() && !m_refreshSdk && GImGui->OpenPopupStack.empty()) {
+        if (!m_dropPaused && !m_dropped.empty() && !modBusy() && !m_review.active() && !m_refreshSdk && GImGui->OpenPopupStack.empty()) {
             auto path=std::move(m_dropped.front());
             m_dropped.pop_front();
             finishModPick(path);
@@ -316,6 +316,15 @@ private:
             } else if (m_status.empty() && !modBusy()) caption(dropHint());
         }
         if (sly3() && !m_status.empty()) textWrapped(m_status.c_str(),fonts().body,m_statusError?color::warning:color::text2);
+        if (m_dropPaused && !m_dropped.empty()) {
+            caption(utf8(cane::path(m_dropped.front()).filename()).c_str(),color::text2);
+            if (button(tr("Next"),Tone::Primary)) m_dropPaused=false;
+            ImGui::SameLine();
+            if (button(tr("Cancel"),Tone::Quiet)) {
+                m_dropped.clear();
+                m_dropPaused=false;
+            }
+        }
         drawPackageCards();
         if (!m_conflicts.empty()) {
             gap(6);
@@ -771,6 +780,10 @@ private:
                         } else m_status = m_sdk.action() == Action::Import ? tr("Mod installed.") : tr("Done");
                         break;
                 }
+                if (result.status==Status::Failed || result.status==Status::Missing) {
+                    m_statusError=true;
+                    m_dropPaused=!m_dropped.empty();
+                }
                 m_modCovers.clear();
                 scanPackages();
             }
@@ -816,13 +829,18 @@ private:
                 scanProjects();
             } catch (const ResourceReady& ready) {
                 try { m_resources.open(ready.review,modsDir()); }
-                catch (const std::exception& e) { m_status=resourceError(e); m_statusError=true; }
+                catch (const std::exception& e) {
+                    m_status=resourceError(e);
+                    m_statusError=true;
+                    m_dropPaused=!m_dropped.empty();
+                }
             } catch (const cane::mods::SdkReviewRequired& review) {
                 startSdk(modsdk::Action::Import, {}, review.archive);
             } catch (const std::exception& e) {
                 m_statusError=true;
                 m_status = trf("Could not import the mod: %s",e.what());
-                m_dropped.clear();
+                m_dropPaused=sly3() && !m_dropped.empty();
+                if (!m_dropPaused) m_dropped.clear();
             }
         }
         if (!m_modPickerOpen) return;
@@ -1084,6 +1102,7 @@ private:
     ResourceDialog m_resources;
     std::optional<packsui::Info> m_activePack;
     std::deque<std::string> m_dropped;
+    bool m_dropPaused=false;
     bool m_statusError=false;
     filedialog::Async m_modPicker;
     bool m_modPickerOpen = false;

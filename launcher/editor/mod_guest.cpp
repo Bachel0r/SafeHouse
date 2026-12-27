@@ -110,17 +110,36 @@ void fill(Review& review, const fs::path& folder, const std::string& region) {
     for (const auto& dependency : pkg.dependencies) review.needs.emplace_back(dependency.id, dependency.version);
 }
 
-// The folder of an installed format 3 package, or empty. A package of another format with this id is an error.
+// The caller must validate the complete folder with the game's reader.
 fs::path installedFolder(const fs::path& root, const std::string& id) {
     const auto packages = root / "Packages";
-    if (!fs::exists(packages)) return {};
+    if (!fs::exists(fs::symlink_status(packages))) return {};
+    config::safePath(packages);
     const auto folder = packages / id;
-    if (fs::exists(fs::symlink_status(folder))) {
-        const auto manifest = checked([&] { return slyforge::GuestJson(slyforge::ReadGuestFile(folder / "mod.json", 65536)); });
-        if (manifest.value("format_version", nlohmann::json()) == 3) return folder;
-    }
+    if (fs::exists(fs::symlink_status(folder))) return folder;
     if (zip::idInstalled(packages, id)) throw std::runtime_error("A different mod package with ID " + id + " is already installed.");
     return {};
+}
+
+// Never infer ownership from a format number. readContents checks the id,
+// exact inventory, links and digest, including assets for the other region.
+std::string installedDigest(const fs::path& root, const std::string& id) {
+    const auto folder = installedFolder(root, id);
+    if (folder.empty()) return {};
+    return checked([&] {
+        const auto contents = library::readContents(folder, id, nullptr);
+        const auto file = grantFile(root, id);
+        if (fs::exists(fs::symlink_status(file))) {
+            const auto bytes = slyforge::ReadGuestFile(file, 4096);
+            try {
+                config::require(slyforge::GuestJson(bytes) == library::grantFor(contents),
+                                "The installed mod no longer matches its approval. Review it again.");
+            } catch (const nlohmann::json::parse_error&) {
+                // A damaged approval disables the package. Explicit review can repair it.
+            }
+        }
+        return contents.package.digest;
+    });
 }
 
 void removeGrant(const fs::path& root, const std::string& id) {
@@ -148,14 +167,15 @@ void verifyPackage(const fs::path& folder, const std::string& id, const std::str
 
 // Each SDK rollback or interrupted update is empty or contains one complete
 // package in a folder named after its digest. Never retire unrecognized data.
-void verifySnapshot(const fs::path& path, const std::string& id) {
+fs::path verifySnapshot(const fs::path& path, const std::string& id) {
     config::safePath(path);
-    bool found = false;
+    fs::path found;
     for (const auto& entry : fs::directory_iterator(path)) {
-        config::require(!found && entry.is_directory(), "Unexpected mod snapshot.");
+        config::require(found.empty() && entry.is_directory(), "Unexpected mod snapshot.");
         verifyPackage(entry.path(), id, entry.path().filename().string());
-        found = true;
+        found = entry.path();
     }
+    return found;
 }
 
 bool validCover(const std::vector<uint8_t>& bytes) {
@@ -178,33 +198,96 @@ bool validCover(const std::vector<uint8_t>& bytes) {
     return false;
 }
 
+void writeApproval(const fs::path& root, const Review& review) {
+    const auto contents = checked([&] { return library::readContents(root / "Packages" / review.id, review.id, nullptr); });
+    config::require(contents.package.digest == review.digest, "The mod's files changed. Review it again.");
+    const auto file = stateFolder(root, "grants") / (review.id + ".json");
+    if (fs::exists(fs::symlink_status(file))) config::safePath(file);
+    config::writeAtomic(file, library::grantFor(contents).dump());
+}
+
 void install(const fs::path& root, Review& review) {
     const auto packages = root / "Packages";
     config::ensureDirectory(packages);
-    const auto old = installedFolder(root, review.id);
+    const auto old = installedDigest(root, review.id);
+    config::require(old == review.replacedDigest && review.replaces == !old.empty(),
+                    "The installed mod changed. Review it again.");
     const auto live = packages / review.id;
-    // An approval belongs to the exact files. It goes first: whatever happens next, no unreviewed files run.
-    removeGrant(root, review.id);
-    fs::path retired;
-    if (!old.empty()) {
-        retired = uniqueFolder(stateFolder(root, "stage"), "old-") / review.id;
-        fs::rename(old, retired);
-    }
-    std::error_code failed;
-    fs::rename(review.staged, live, failed);
-    if (failed) {
-        std::error_code ignored;
-        if (!retired.empty()) fs::rename(retired, live, ignored);
-        throw std::runtime_error("Cannot install the mod package: " + failed.message());
-    }
+    const auto metadata = root / ".slyforge";
+    const auto pending = metadata / "pending" / review.id;
+    if (fs::exists(fs::symlink_status(pending)))
+        config::require(verifySnapshot(pending, review.id).empty(), "Finish the interrupted SlyForge update first.");
+
+    // Keep recovery files outside the review's scratch directory. Cancelling
+    // a review must never delete a backup if restoring a locked file failed.
+    const auto stage = review.staged.parent_path();
+    const auto backup = uniqueFolder(stateFolder(root, "stage"), "old-");
+    std::vector<std::pair<fs::path, fs::path>> moves;
+    std::vector<fs::path> created;
+    const auto prepare = [&](const fs::path& path) {
+        if (!fs::exists(fs::symlink_status(path))) created.push_back(path);
+        config::ensureDirectory(path);
+    };
+    size_t moved = 0;
     std::error_code ignored;
-    fs::remove(review.staged.parent_path(), ignored);
-    review.staged.clear();
-    if (!retired.empty()) fs::remove_all(retired.parent_path(), ignored);
-    if (!review.cover.empty()) {
-        const auto file = stateFolder(root, "covers") / (review.id + ".png");
-        config::writeAtomic(file, {review.cover.data(), review.cover.size()});
+    try {
+        fs::path previous, snapshot;
+        if (old != review.digest) {
+            if (!old.empty()) {
+                // Follow Studio's pending and rollback layout. A same-version
+                // reinstall never rotates away the previous working build.
+                const auto rollback = metadata / "rollback" / review.id;
+                prepare(pending.parent_path());
+                prepare(pending);
+                prepare(rollback.parent_path());
+                prepare(rollback);
+                previous = verifySnapshot(rollback, review.id);
+                snapshot = rollback / old;
+                moves.emplace_back(live, pending / old);
+            }
+            moves.emplace_back(review.staged, live);
+            if (!previous.empty()) moves.emplace_back(previous, backup / "previous");
+            if (!snapshot.empty()) moves.emplace_back(pending / old, snapshot);
+        }
+        if (!review.cover.empty()) {
+            const auto cover = metadata / "covers" / (review.id + ".png");
+            prepare(cover.parent_path());
+            if (fs::exists(fs::symlink_status(cover))) {
+                checked([&] { config::require(validCover(slyforge::ReadGuestFile(cover, kCoverLimit)), "Invalid mod picture."); });
+                moves.emplace_back(cover, backup / kCover);
+            }
+            config::writeAtomic(backup / "new.png", {review.cover.data(), review.cover.size()});
+            moves.emplace_back(backup / "new.png", cover);
+        }
+        for (const auto& [from, to] : moves) {
+            config::require(!fs::exists(fs::symlink_status(to)), "The mod library changed. Review it again.");
+            fs::rename(from, to);
+            ++moved;
+        }
+        if (!previous.empty()) verifyPackage(backup / "previous", review.id, previous.filename().string());
+        if (!snapshot.empty()) verifyPackage(snapshot, review.id, old);
+        // The game only accepts a matching digest. Leave the old grant in
+        // place until the verified live package's atomic grant write commits.
+        writeApproval(root, review);
+    } catch (...) {
+        bool restored = true;
+        while (moved) {
+            const auto& [from, to] = moves[--moved];
+            try {
+                if (fs::exists(fs::symlink_status(from))) { restored = false; continue; }
+                fs::rename(to, from);
+            } catch (const std::exception&) { restored = false; }
+        }
+        if (!restored)
+            throw std::runtime_error("Could not restore every mod file. Recovery folder: " + cane::mods::utf8Of(backup));
+        fs::remove_all(backup, ignored);
+        for (auto it = created.rbegin(); it != created.rend(); ++it) fs::remove(*it, ignored);
+        throw;
     }
+    fs::remove_all(backup, ignored);
+    if (old == review.digest) fs::remove_all(review.staged, ignored);
+    fs::remove(stage, ignored);
+    review.staged.clear();
 }
 
 }  // namespace
@@ -229,7 +312,7 @@ std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& m
     if (!library::validId(review->id)) throw std::runtime_error("Invalid mod id.");
 
     const auto root = libraryRoot(mods, true);
-    const auto installed = installedFolder(root, review->id);
+    review->replacedDigest = installedDigest(root, review->id);
     review->staged = uniqueFolder(stateFolder(root, "stage"), "new-") / review->id;
     fs::create_directory(review->staged);
     zip::unpack(contents, review->staged);
@@ -242,7 +325,7 @@ std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& m
         fs::remove(cover);
     }
     fill(*review, review->staged, region);
-    review->replaces = !installed.empty();
+    review->replaces = !review->replacedDigest.empty();
     return review;
 }
 
@@ -266,14 +349,8 @@ void approve(const fs::path& mods, Review& review) {
                         review.staged.filename() == review.id, "The mod library changed. Review it again.");
         // The SD card or package may have changed while the review was open.
         verifyPackage(review.staged, review.id, review.digest);
-        if (!review.replaces && !installedFolder(root, review.id).empty())
-            throw std::runtime_error("The mod was installed while you were reviewing it. Review it again.");
         install(root, review);
-    }
-    const auto contents = checked([&] { return library::readContents(root / "Packages" / review.id, review.id, nullptr); });
-    if (contents.package.digest != review.digest) throw std::runtime_error("The mod's files changed. Review it again.");
-    const auto file = stateFolder(root, "grants") / (review.id + ".json");
-    config::writeAtomic(file, library::grantFor(contents).dump());
+    } else writeApproval(root, review);
 }
 
 void disable(const fs::path& mods, const std::string& id) {

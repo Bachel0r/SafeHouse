@@ -25,6 +25,7 @@ struct Review {
     std::vector<std::pair<std::string, std::string>> needs;   // id, version rule
     bool runsHere = false;     // on the region asked for
     bool replaces = false;     // a different build of an installed package
+    std::string replacedDigest;   // exact installed bytes at review time, also for disabled mods
     std::filesystem::path staged;   // empty for an installed package
     std::vector<char> cover;
 };

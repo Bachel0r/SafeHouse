@@ -250,7 +250,7 @@ inline bool load(const fs::path& mods,const fs::path& folder,const std::string& 
         return true;
     } catch(const std::exception& e) { error=e.what(); return false; }
 }
-inline void writeAtomic(const fs::path& path,std::string_view bytes) {
+inline void writeAtomic(const fs::path& path,std::string_view bytes, bool callerHoldsLibraryLock=false) {
     safePath(path.parent_path());
     if(fs::exists(path)) {
         safePath(path);
@@ -258,6 +258,16 @@ inline void writeAtomic(const fs::path& path,std::string_view bytes) {
     }
     auto tmp=path;
     tmp+=".new";
+    // A previous process may have stopped between flushing a journal and
+    // renaming it. While holding the exclusive library lock we can choose a
+    // fresh temporary name, leaving any unrecognised file untouched.
+    if (callerHoldsLibraryLock) {
+        for (unsigned i=1;fs::exists(fs::symlink_status(tmp));++i) {
+            require(i<=1024,"Too many pending writes.");
+            tmp=path;
+            tmp+=".new."+std::to_string(i);
+        }
+    }
 #ifdef _WIN32
     HANDLE h=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     require(h!=INVALID_HANDLE_VALUE,"Another write is pending.");

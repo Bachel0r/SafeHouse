@@ -178,12 +178,18 @@ void resourcePackages(const World& world) {
     const auto id=v1.info.identity;
     res::Transaction interrupted(root,{{"id","brick"},{"preset","evening"},{"stage",stage.filename().string()},
                        {"action",int(res::Action::Remove)},{"current",id},{"new",id},{"previous",""}});
+    const auto leftover=res::store(root)/"pending.json.new";
+    write(leftover,"partial");
     interrupted.record(1);
     res::Transaction::move(interrupted.moves[0],false);
     interrupted.record(2);
+    const auto second=res::store(root)/"pending.json.new.1";
+    write(second,"uncommitted");
     res::recover(root);
     res::recover(root);
     check(read(texture)==original && fs::exists(script),"recovered a partial swap");
+    check(read(leftover)=="partial" && read(second)=="uncommitted",
+          "recovery must preserve unknown files and tolerate interrupted journal writes");
 
     auto remove=res::reviewChange(root,"brick",res::Action::Remove);
     auto edited=read(script);
