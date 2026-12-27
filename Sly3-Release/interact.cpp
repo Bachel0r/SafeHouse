@@ -899,7 +899,15 @@ void UpdateInteractTransitions(ACTOR* pa)
             binoc();
             break;
         case 3: case 4:
-            if (FTake(pc, GRF_CROSS, 0.1f)) { SetJumpKind(&pa->jump, 1, 0, 0); break; }
+            if (FTake(pc, GRF_CROSS, 0.1f))
+            {
+                // PAL 0x1B2BD8: read the spire/rail multiplier before leaving the interaction.
+                // Both classes default to 1.0 (0x2499DC / 0x2039F0).
+                const uint32_t offset = pa->n4C8 == 4 ? 0x11C : 0x1DC;
+                const float scale = FBasicLive(i.ploTarget) ? F32(i.ploTarget->U32Field3(0, offset, 0x3F800000)) : 1.0f;
+                SetJumpKind(&pa->jump, 1, 0, nullptr, scale);
+                break;
+            }
             binoc();
             break;
         case 7:

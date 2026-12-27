@@ -725,7 +725,7 @@ void SetJumpAnimState(JUMP* pj, int n, LO* plo)
 
 // orig: 0x00195A00 (the jump's kind n (6 keeps the kind and its times): the owner's state (slot 88), the launch
 // velocity, the animation state, the blend weights +0x24.. +0x38)
-void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
+void SetJumpKind(JUMP* pj, int n, int a2, LO* plo, float launchScale)
 {
     ACTOR* pa = pj->pactor;
     ALO* palo = pa->palo;
@@ -744,6 +744,7 @@ void SetJumpKind(JUMP* pj, int n, int a2, LO* plo)
         SetStepPhysSize(palo, F32(0x3F400000));  // 0.75
     }
     glm::vec3 v = VelJumpLaunch(pj, n);
+    v.z *= launchScale;  // PAL 0x1B75B8: scale the vertical impulse before adding support motion.
     v.z += VelJumpSupport(pj).z;
     SetAloVelocityTo(palo, v);  // vt slot 35
     if (static const int s_oid = std::getenv("SLY2N_JUMPPRINT") ? std::atoi(std::getenv("SLY2N_JUMPPRINT")) : 0;

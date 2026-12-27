@@ -33,7 +33,7 @@ void PostLoadJump(JUMP* pj);
 // PAL 0x1B8810 constrains both jump velocity and airborne ball acceleration.
 void PushJumpOffWalls(JUMP* pj, glm::vec3* pv);
 // orig: 0x00195A00
-void SetJumpKind(JUMP* pj, int n, int a2, LO* plo);
+void SetJumpKind(JUMP* pj, int n, int a2, LO* plo, float launchScale = 1.0f);
 // the owner's vt slot 88 (Sly's 0x18D568: the state of a jump kind n; 3 the damage's)
 struct ACTOR;
 void NotifyActorJumpKind(ACTOR* pa, int n);
