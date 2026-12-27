@@ -7,7 +7,8 @@ void guestUpdateTests(const World& world, const std::string& sample) {
     const auto live = w.mods / "Packages" / id;
     const auto meta = w.mods / ".slyforge";
     const auto grant = meta / "grants" / (id + ".json");
-    const auto busy = meta / "grants" / (id + ".json.new");
+    const auto leftover = meta / "grants" / (id + ".json.new");
+    const auto secondLeftover = meta / "grants" / (id + ".json.new.1");
     const auto cover = meta / "covers" / (id + ".png");
     const auto pending = meta / "pending" / id;
     const auto rollback = meta / "rollback" / id;
@@ -47,6 +48,24 @@ void guestUpdateTests(const World& world, const std::string& sample) {
         check(failed, why + " should fail");
         check(tree(folder) == before, why + " changed existing data");
     };
+    const auto blockedUpdate = [&](auto operation, const std::string& why) {
+        // Keep the old grant readable so the failure happens at publication,
+        // after moving the live package, rollback snapshot and cover.
+#ifdef _WIN32
+        const auto held = CreateFileW(grant.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (held == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot hold the test grant.");
+        unchanged(operation, why);
+        CloseHandle(held);
+#else
+        // Open files can be replaced on POSIX. Exhaust the bounded set of
+        // temporary names instead, even on a runner with root permissions.
+        const auto candidate = [&](unsigned i) { return meta / "grants" / (id + ".json.new." + std::to_string(i)); };
+        for (unsigned i = 2; i <= 1024; ++i) fs::create_directory(candidate(i));
+        unchanged(operation, why);
+        for (unsigned i = 2; i <= 1024; ++i) fs::remove(candidate(i));
+#endif
+    };
 
     archive("1.0.0");
     write(live / "mod.json", R"({"format_version":3})");
@@ -57,9 +76,11 @@ void guestUpdateTests(const World& world, const std::string& sample) {
     fs::remove(live);
 
     auto first = review();
-    write(busy, "other writer");
+    fs::create_directories(grant);
     unchanged([&] { guest::approve(w.mods, *first); }, "blocked first approval");
-    fs::remove(busy);
+    fs::remove(grant);
+    write(leftover, "interrupted temporary grant");
+    write(secondLeftover, "another interrupted write");
     guest::approve(w.mods, *first);
     const auto original = tree(live);
     const auto art = read(cover);
@@ -68,6 +89,35 @@ void guestUpdateTests(const World& world, const std::string& sample) {
     archive("2.0.0");
     const auto manifestFile = live / "mod.json";
     const auto bytes = read(manifestFile);
+    // Simulate exit between the first and second moves of a guest update.
+    const auto approval = read(grant);
+    const auto interrupted = pending / first->digest;
+    fs::create_directories(pending);
+    fs::rename(live, interrupted);
+    write(pending / "personal.slyn", "unknown");
+    unchanged(review, "unrecognized item beside pending package");
+    fs::remove(pending / "personal.slyn");
+    write(interrupted / "personal.slyn", "unknown");
+    unchanged(review, "unlisted pending package file");
+    fs::remove(interrupted / "personal.slyn");
+    write(interrupted / "mod.json", bytes + " ");
+    unchanged(review, "pending digest mismatch");
+    write(interrupted / "mod.json", bytes);
+    auto otherGrant = nlohmann::json::parse(approval);
+    otherGrant["permissions"].push_back("different.permission");
+    write(grant, otherGrant.dump());
+    unchanged(review, "pending grant mismatch");
+    write(grant, approval);
+    write(live / "personal.slyn", "unrelated");
+    unchanged(review, "occupied live destination during recovery");
+    fs::remove(live / "personal.slyn");
+    fs::remove(live);
+    auto retry = review();
+    check(retry->replaces && retry->replacedDigest == first->digest && fs::is_empty(pending) &&
+          tree(live) == original && read(grant) == approval && read(cover) == art &&
+          guest::list(w.mods, "USA").at(id).runs, "retry did not restore the approved package");
+    retry.reset();
+    check(tree(live) == original && read(grant) == approval, "cancel after recovery changed the old mod");
     write(manifestFile, bytes + " ");
     unchanged(review, "edited package under an existing approval");
     write(manifestFile, bytes);
@@ -78,10 +128,8 @@ void guestUpdateTests(const World& world, const std::string& sample) {
     unchanged(review, "unlisted file in an installed guest");
     unchanged(update, "personal file added during review");
     fs::remove(live / "personal.slyn");
-    write(busy, "other writer");
-    unchanged(update, "late grant failure with an approved version");
+    blockedUpdate(update, "late grant failure with an approved version");
     check(guest::list(w.mods, "Europe").at(id).runs, "old grant after failed upgrade");
-    fs::remove(busy);
     update();
     check(tree(rollback / first->digest) == original && read(cover) != art, "Studio rollback and replacement cover");
     unchanged([&] { guest::approve(w.mods, *stale); }, "another approved update during review");
@@ -100,10 +148,15 @@ void guestUpdateTests(const World& world, const std::string& sample) {
     write(pending / "unknown", "keep");
     unchanged(upgrade, "interrupted Studio update");
     fs::remove(pending / "unknown");
-    write(busy, "other writer");
-    unchanged(upgrade, "grant failure after rotating the prior snapshot");
-    fs::remove(busy);
+    blockedUpdate(upgrade, "grant failure after rotating the prior snapshot");
     guest::disable(w.mods, id);
+    const auto disabled = tree(live);
+    fs::rename(live, pending / second->digest);
+    auto disabledRetry = review();
+    check(disabledRetry->replacedDigest == second->digest && tree(live) == disabled && fs::is_empty(pending) &&
+          !fs::exists(grant) && !guest::list(w.mods, "Europe").at(id).approved &&
+          tree(rollback / first->digest) == original, "recovery enabled a disabled mod or changed rollback");
+    disabledRetry.reset();
     const auto secondBytes = read(manifestFile);
     write(manifestFile, secondBytes + " ");
     unchanged(upgrade, "disabled mod changed during review");
@@ -115,6 +168,8 @@ void guestUpdateTests(const World& world, const std::string& sample) {
     check(!guest::retire(w.mods, id, third->digest), "guest removal cleanup");
     check(!fs::exists(live) && !fs::exists(rollback) && !fs::exists(pending) && !fs::exists(cover) &&
           !fs::exists(grant) && fs::is_empty(meta / "stage"), "removal left managed guest files");
+    check(read(leftover) == "interrupted temporary grant" && read(secondLeftover) == "another interrupted write",
+          "guest approval or removal changed interrupted temporary files");
     check(read(other) == manifest("other") && read(editor) == "editor data" && read(settings) == "player settings" &&
           read(folder / "save.dat") == "player save", "guest update affected unrelated files");
     std::puts("Guest updates: inventory, stale reviews, grant failure, Studio rollback and removal");

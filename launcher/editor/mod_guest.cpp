@@ -167,15 +167,45 @@ void verifyPackage(const fs::path& folder, const std::string& id, const std::str
 
 // Each SDK rollback or interrupted update is empty or contains one complete
 // package in a folder named after its digest. Never retire unrecognized data.
-fs::path verifySnapshot(const fs::path& path, const std::string& id) {
+fs::path singleSnapshot(const fs::path& path) {
     config::safePath(path);
     fs::path found;
     for (const auto& entry : fs::directory_iterator(path)) {
         config::require(found.empty() && entry.is_directory(), "Unexpected mod snapshot.");
-        verifyPackage(entry.path(), id, entry.path().filename().string());
         found = entry.path();
     }
     return found;
+}
+
+fs::path verifySnapshot(const fs::path& path, const std::string& id) {
+    const auto found = singleSnapshot(path);
+    if (!found.empty()) verifyPackage(found, id, found.filename().string());
+    return found;
+}
+
+// An interrupted update can leave the old package in pending before its
+// replacement went live. Recover only that gap on a validated import retry.
+// Retain the exact previous grant, including its absence for disabled mods.
+std::string recoverMissingPackage(const fs::path& root, const std::string& id) {
+    const auto pending = root / ".slyforge" / "pending" / id;
+    if (!fs::exists(fs::symlink_status(pending))) return {};
+    const FileLock lock(libraryLock(root));
+    config::require(installedFolder(root, id).empty(), "The installed mod changed. Review it again.");
+    if (!fs::exists(fs::symlink_status(pending))) return {};
+    const auto snapshot = singleSnapshot(pending);
+    if (snapshot.empty()) return {};
+    const auto digest = snapshot.filename().string();
+    checked([&] {
+        const auto contents = library::readContents(snapshot, id, nullptr);
+        config::require(contents.package.digest == digest, "The interrupted mod snapshot changed.");
+        if (fs::exists(fs::symlink_status(grantFile(root, id))))
+            config::require(granted(root, contents), "The interrupted mod does not match its approval.");
+    });
+    const auto live = root / "Packages" / id;
+    config::ensureDirectory(live.parent_path());
+    config::require(!fs::exists(fs::symlink_status(live)), "The installed mod changed. Review it again.");
+    fs::rename(snapshot, live);
+    return digest;
 }
 
 bool validCover(const std::vector<uint8_t>& bytes) {
@@ -203,7 +233,9 @@ void writeApproval(const fs::path& root, const Review& review) {
     config::require(contents.package.digest == review.digest, "The mod's files changed. Review it again.");
     const auto file = stateFolder(root, "grants") / (review.id + ".json");
     if (fs::exists(fs::symlink_status(file))) config::safePath(file);
-    config::writeAtomic(file, library::grantFor(contents).dump());
+    // approve() holds the exclusive library lock. A stale temporary grant
+    // from a previous process must neither be reused nor block a new review.
+    config::writeAtomic(file, library::grantFor(contents).dump(), true);
 }
 
 void install(const fs::path& root, Review& review) {
@@ -325,6 +357,8 @@ std::shared_ptr<Review> reviewArchive(const fs::path& archive, const fs::path& m
         fs::remove(cover);
     }
     fill(*review, review->staged, region);
+    if (review->replacedDigest.empty())
+        review->replacedDigest = recoverMissingPackage(root, review->id);
     review->replaces = !review->replacedDigest.empty();
     return review;
 }

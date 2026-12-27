@@ -152,8 +152,9 @@ public:
             if (!info.preset.empty() && enabled && shaderReadable && supportsPackShaders()) {
                 bool useShader=shaderChoice==info.preset;
                 if (toggleRow(tr("Use the included shader"),&useShader,title(info.preset).c_str())) {
-                    shaderChoice=useShader?info.preset:std::string{};
-                    shaderChanged=true;
+                    shaderChoice=useShader ? info.preset :
+                        (originalShader==info.preset ? std::string{} : originalShader);
+                    shaderChanged=shaderChoice!=originalShader;
                 }
                 textWrapped(tr("Only enable shaders from a source you trust."),fonts().caption,color::warning);
             } else if (shaderReadable) resourceDependency(info,enabled);

@@ -140,11 +140,17 @@ void resourcePackages(const World& world) {
 
     const auto lost=res::zip::stagingDirectory(res::store(root));
     const auto partial=lost/"new";
-    write(lost/".receiving",v1.info.identity);
     write(partial/texture.lexically_relative(root),pngBytes);
     write(partial/script.lexically_relative(root),"private change");
     write(partial/"personal.slyn","my project");
+    check(!res::retryPossible(root,v1.info),"unmarked incoming files do not qualify for retry");
+    write(lost/".receiving",std::string(64,'x'));
+    check(!res::retryPossible(root,v1.info),"a different package cannot qualify for retry");
+    write(lost/".receiving",v1.info.identity);
+    check(res::retryPossible(root,v1.info) && fs::exists(partial/texture.lexically_relative(root)),
+          "review with a matching interruption defers the space check without touching incoming files");
     run(v1);
+    check(!res::retryPossible(root,v1.info),"retry no longer defers space check after cleanup");
     check(!fs::exists(partial/texture.lexically_relative(root)) &&
           read(partial/script.lexically_relative(root))=="private change" &&
           read(partial/"personal.slyn")=="my project","retry cleans only matching, interrupted file content");

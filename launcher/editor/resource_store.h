@@ -60,10 +60,28 @@ inline fs::path lockPath(const fs::path& root) {
 inline bool enoughSpace(uint64_t free, uint64_t bytes) {
     return free >= bytes && free-bytes >= (16ull << 20);
 }
-inline void checkSpace(fs::path dir, uint64_t bytes) {
+inline bool hasSpace(fs::path dir, uint64_t bytes) {
     while (!dir.empty() && !fs::exists(dir) && dir!=dir.parent_path()) dir=dir.parent_path();
     const auto available=fs::space(dir).available;
-    require(available != uintmax_t(-1) && enoughSpace(available,bytes), "Not enough free space for this resource pack.");
+    return available != uintmax_t(-1) && enoughSpace(available,bytes);
+}
+constexpr auto noSpace="Not enough free space for this resource pack.";
+
+inline bool matchesIncoming(const fs::path& stage,const Info& info) {
+    const auto name=portable(stage.filename());
+    if (!name.starts_with(".import-") || name.size()<=8 || name.size()>=64 ||
+        name.find_first_not_of("0123456789-",8)!=name.npos || !packs::plain(stage,true)) return false;
+    const auto flag=stage/".receiving";
+    if (!packs::plain(flag,false) || !packs::plain(stage/"new",true)) return false;
+    try { return receipt(flag,64)==info.identity; }
+    catch (const std::exception&) { return false; }
+}
+inline bool retryPossible(const fs::path& root,const Info& info) {
+    if (!packs::plain(store(root),true)) return false;
+    config::safePath(store(root));
+    for (const auto& entry:fs::directory_iterator(store(root)))
+        if (matchesIncoming(entry.path(),info)) return true;
+    return false;
 }
 
 inline Review reviewInstall(zip::Contents& c, const fs::path& file, const fs::path& mods, const std::string& region) {
@@ -86,7 +104,9 @@ inline Review reviewInstall(zip::Contents& c, const fs::path& file, const fs::pa
                     "This folder already contains a different pack.");
         }
     }
-    if (!r.same) checkSpace(root,r.bytes);
+    // Review is read-only. An interrupted extraction may occupy the remaining
+    // space. Only the exact same input can reach the locked cleanup below.
+    if (!r.same) require(hasSpace(root,r.bytes) || retryPossible(root,r.info),noSpace);
     return r;
 }
 
@@ -279,14 +299,10 @@ inline void reclaimIncoming(const fs::path& root,const Package& pack,Progress& p
     const auto& info=pack.info;
     for (const auto& entry:fs::directory_iterator(store(root))) {
         const auto stage=entry.path();
-        const auto name=portable(stage.filename());
-        if (!name.starts_with(".import-") || name.size()<=8 || name.size()>=64 ||
-            name.find_first_not_of("0123456789-",8)!=name.npos || !packs::plain(stage,true)) continue;
+        if (!matchesIncoming(stage,info)) continue;
         const auto flag=stage/".receiving";
         const auto incoming=stage/"new";
-        if (!packs::plain(flag,false) || !packs::plain(incoming,true)) continue;
         try {
-            if (receipt(flag,64)!=info.identity) continue;
             config::safePath(incoming);
             progress.files=0;
             progress.fileCount=unsigned(pack.index.size());
@@ -396,7 +412,7 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool t
                 "The package changed after review. Please import it again.");
         progress.check();
         reclaimIncoming(root,pack,progress);
-        checkSpace(root,r.bytes);
+        require(hasSpace(root,r.bytes),noSpace);
         config::writeAtomic(stage/".receiving",pack.info.identity);
         extract(contents,pack,needFolder(stage,"new"),progress);
     }
