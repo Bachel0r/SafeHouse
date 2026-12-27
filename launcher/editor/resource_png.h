@@ -52,7 +52,10 @@ class PngStream {
                 decoded=true;
                 return !remaining && !stream.avail_in;
             }
-            if (result==MZ_BUF_ERROR && !stream.avail_in && !n) return true;
+            // miniz can finish a back-reference from its 32 KiB dictionary
+            // while asking for more input. Those bytes still count. IEND
+            // below requires a real stream end, including the Adler checksum.
+            if (result==MZ_BUF_ERROR && !stream.avail_in) return true;
             if (result!=MZ_OK || (!n && prior==stream.avail_in)) return false;
             if (!stream.avail_in && stream.avail_out) return true;
         }

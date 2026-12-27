@@ -112,6 +112,20 @@ void resourcePackages(const World& world) {
     res::PngStream shortFile;
     check(shortFile.feed(reinterpret_cast<const unsigned char*>(pngBytes.data()),pngBytes.size()-1) &&
           !shortFile.complete(),"truncated PNG");
+    // IDAT reads can stop mid-match while the PNG decoder is flushing its
+    // dictionary. Vary callback boundaries independently of the chunk layout.
+    std::vector<unsigned char> rows(512*512*3);
+    for (size_t i=0;i<rows.size();++i) rows[i]=static_cast<unsigned char>((i/93) ^ (i/2049));
+    size_t len=0;
+    auto* rgb=static_cast<unsigned char*>(tdefl_write_image_to_png_file_in_memory(rows.data(),512,512,3,&len));
+    if (!rgb) throw std::runtime_error("PNG row fixture");
+    for (size_t step: {1u,37u,509u,4093u,16383u,32768u}) {
+        res::PngStream stream;
+        bool ok=true;
+        for (size_t i=0;i<len && ok;i+=step) ok=stream.feed(rgb+i,std::min(step,len-i));
+        check(ok && stream.complete() && stream.width==512 && !stream.alpha,"PNG decoder split inside deflate run");
+    }
+    mz_free(rgb);
     broken[1].data[0]^=1;
     write(w.archive,zipOf(broken));
     rejected([&]{run(v1);},"resource file hash failed");

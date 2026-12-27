@@ -237,13 +237,16 @@ struct Output {
     std::ofstream out;
     uint64_t expected, written = 0;
     Sha256 hash;
-    bool image=false;
+    bool image=false, invalidImage=false;
     PngStream png;
 
     static size_t write(void* ctx, mz_uint64 offset, const void* data, size_t size) {
         auto& self = *static_cast<Output*>(ctx);
         if (self.progress.cancel || self.written != offset || size > self.expected-self.written) return 0;
-        if (self.image && !self.png.feed(static_cast<const unsigned char*>(data),size)) return 0;
+        if (self.image && !self.png.feed(static_cast<const unsigned char*>(data),size)) {
+            self.invalidImage=true;
+            return 0;
+        }
         if (!self.out.write(static_cast<const char*>(data),std::streamsize(size))) return 0;
         self.hash.update(data,size);
         self.written += size;
@@ -293,9 +296,11 @@ inline void extract(zip::Contents& c, const Package& p, const fs::path& stage, P
         const bool ok = target.out && mz_zip_reader_extract_to_callback(reader,file.index,Output::write,&target,0);
         target.out.close();
         progress.check();
-        require(ok && target.out && target.written == target.expected && target.hash.hex() == checksum,
-                "Could not write or verify a resource file. Check free space and the package.");
-        if (target.image) require(target.validImage(name,p.paired), "Unsupported PNG in resource pack.");
+        if (!target.out) throw std::runtime_error("Cannot write "+name);
+        if (target.invalidImage || (ok && target.image && !target.validImage(name,p.paired)))
+            throw std::runtime_error("Invalid PNG data or dimensions in "+name);
+        if (!ok || target.written!=target.expected || target.hash.hex()!=checksum)
+            throw std::runtime_error("Checksum failed for "+name);
         ++progress.files;
     }
     config::writeAtomic(folder/kManifestName,c.manifest);

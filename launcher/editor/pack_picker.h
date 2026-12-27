@@ -74,9 +74,13 @@ public:
         ImGui::SetNextWindowSize({std::min(px(570),work->WorkSize.x-px(24)),
                                   std::min(px(lib.resources?(managed.empty()?395:584):720),work->WorkSize.y-px(40))});
         bool show=true;
-        if(!ImGui::BeginPopupModal(popup,&show,ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize)) return;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,px(12));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,px(1));
+        const bool visible=ImGui::BeginPopupModal(popup,&show,ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize);
+        ImGui::PopStyleVar(2);
+        if(!visible) return;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{px(8),px(6)});
-        ImGui::BeginChild("##options",{0,-(controlHeight()+px(10))}, ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
+        beginCard("##options",{0,-(controlHeight()+px(10))},12,true);
         textWrapped(lib.resources?lang.restart:lang.notice,fonts().body,color::text2);
         if(!error.empty()) textWrapped(error.c_str(),fonts().body,color::warning);
         ImGui::BeginDisabled(!ready);
@@ -138,7 +142,7 @@ public:
                     shaderChoice=useShader?info.preset:std::string{};
                     shaderChanged=true;
                 }
-                caption(tr("Only enable shaders from a source you trust."),color::warning);
+                textWrapped(tr("Only enable shaders from a source you trust."),fonts().caption,color::warning);
             } else resourceDependency(info,enabled);
             auto request=[&](packsui::Action action) {
                 try {
@@ -156,7 +160,7 @@ public:
             if (button(tr("Remove"),Tone::Quiet,{0,px(34)},Icon::Trash)) request(packsui::Action::Remove);
         } else textWrapped(lang.example,fonts().caption,color::text2);
         ImGui::EndDisabled();
-        ImGui::EndChild();
+        endCard();
         const bool back = !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
             (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false));
         if(button(tr("Cancel"),Tone::Quiet) || back || leave) ImGui::CloseCurrentPopup();

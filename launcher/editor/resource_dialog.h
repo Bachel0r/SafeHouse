@@ -1,6 +1,7 @@
 #pragma once
 #include "resource_store.h"
 #include "mod_guest.h"
+#include "../ui/shell.h"
 #include "../ui/widgets.h"
 #include "../../platform/shader_text.h"
 
@@ -88,9 +89,14 @@ public:
         if (pending) { ImGui::OpenPopup(title.c_str()); pending=false; }
         auto* viewport=ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->GetWorkCenter(),ImGuiCond_Always,{.5f,.5f});
-        ImGui::SetNextWindowSize({std::min(px(590),viewport->WorkSize.x-px(24)),
-                                  std::min(px(remove?322:454),viewport->WorkSize.y-px(32))});
-        if (!ImGui::BeginPopupModal(title.c_str(),nullptr,ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize)) return false;
+        ImGui::SetNextWindowSize({std::min(px(610),viewport->WorkSize.x-px(24)),
+                                  std::min(px(remove?352:510),viewport->WorkSize.y-px(32))});
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,px(12));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize,px(1));
+        const bool visible=ImGui::BeginPopupModal(title.c_str(),nullptr,ImGuiWindowFlags_NoSavedSettings|
+                                                      ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoMove);
+        ImGui::PopStyleVar(2);
+        if (!visible) return false;
         bool done=false, dismiss=false;
         if (busy() && worker.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
             try {
@@ -109,7 +115,16 @@ public:
         const bool back=ImGui::IsKeyPressed(ImGuiKey_Escape,false) ||
                         ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false);
         const auto& info=r.info;
-        ImGui::BeginChild("##resource-summary",{0,-(controlHeight()+px(12))},ImGuiChildFlags_None,ImGuiWindowFlags_NavFlattened);
+        const bool closeOnly=r.same || !error.empty();
+        const float width=ImGui::GetContentRegionAvail().x;
+        const auto first=closeOnly && !busy()?tr("Close"):tr("Cancel");
+        const float buttons=measure(fonts().body,first).x+px(40) +
+            (closeOnly || busy() ? 0.f : measure(fonts().tab,action).x+px(48));
+        const bool stacked=buttons>width;
+        const float footer=controlHeight()+px(12)+(stacked?controlHeight()+ImGui::GetStyle().ItemSpacing.y:0);
+        beginCard("##resource-summary",{0,-footer},14,true);
+        if (ImGui::IsWindowAppearing() || busy()) ImGui::SetScrollY(0.f);
+        else padScrollHere(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
         textWrapped(info.name.c_str(),fonts().heading,color::text);
         std::string version=tr("Version");
         if (r.current && !remove && !r.same) version+=" "+r.current->version+" →";
@@ -151,22 +166,22 @@ public:
             toggleRow(tr("Use these textures"),&textures,nullptr,px(45));
             if (!info.preset.empty() && supportsPackShaders() && enabled) {
                 toggleRow(tr("Use the included shader"),&shader,slyforge::packs::title(info.preset).c_str());
-                caption(tr("Only enable shaders from a source you trust."),color::warning);
+                textWrapped(tr("Only enable shaders from a source you trust."),fonts().caption,color::warning);
             } else resourceDependency(info,enabled);
-            caption(slyforge::packs::labels(l10n::current()).restart,color::text2);
+            textWrapped(slyforge::packs::labels(l10n::current()).restart,fonts().caption,color::text2);
         }
-        ImGui::EndChild();
+        endCard();
+        const ImVec2 size{stacked?width:0.f,controlHeight()};
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.f,width-buttons));
         if (busy()) {
             ImGui::BeginDisabled(progress->phase==Progress::Phase::Installing || progress->cancel);
-            if (button(tr("Cancel"),Tone::Secondary) || back) progress->cancel=true;
+            if (button(first,Tone::Secondary,size) || back) progress->cancel=true;
             ImGui::EndDisabled();
         } else if (!dismiss) {
-            const bool closeOnly=r.same || !error.empty();
-            dismiss=button(closeOnly ? tr("Close") : tr("Cancel"),Tone::Quiet) || back;
+            dismiss=button(first,Tone::Secondary,size) || back;
             if (!closeOnly) {
-                ImGui::SameLine();
-                const auto width=std::min(ImGui::GetContentRegionAvail().x,measure(fonts().tab,action).x+px(60));
-                if (button(action,remove?Tone::Danger:Tone::Primary,{width,0}) && !dismiss) {
+                if (!stacked) ImGui::SameLine(0,px(8));
+                if (button(action,remove?Tone::Danger:Tone::Primary,size) && !dismiss) {
                     progress=std::make_shared<Progress>();
                     worker=std::async(std::launch::async,[mods,review=r,p=progress,use=textures,effect=shader&&enabled] {
                         packsui::apply(mods,review,*p,use,effect);
