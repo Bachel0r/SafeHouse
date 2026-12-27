@@ -127,6 +127,15 @@ vec2 SfParallax(vec2 uv, vec3 eye, float scale)
 // PNG row order, so mirror within each quadrant, including all ray samples.
 vec2 SfPaletteTile(vec2 uv) {
     vec2 p=SfTile(uv);
+    // Doors and facades may repeat on one axis only. Anchor every depth,
+    // shadow and colour tap to the initial UV cell on the other axes.
+    // An unannotated tile retains the original wrap in both directions.
+    if (vSfParams.w<0.) {
+        int mask=int(-vSfParams.w);
+        vec2 local=clamp(uv-floor(vUv),vSfLayout.xy,1.-vSfLayout.xy)*.5;
+        if ((mask&1)!=0) p.x=local.x;
+        if ((mask&2)!=0) p.y=local.y;
+    }
     return vec2(p.x,.5-p.y);
 }
 float SfReliefZ(vec2 uv) {
@@ -182,6 +191,15 @@ vec4 SfPairedSurface() {
     float texel=max(length(ux),length(uy));
     float fade=valid ? (1.-smoothstep(.006,.025,texel))*smoothstep(.035,.145,eye.z) : 0.;
     vec2 depthUV=ratio*fract(vSfParams.z)*fade;
+    if (vSfParams.w<0.) {
+        // Ease the whole ray (not just one component) into the UV boundary
+        // so an oblique view cannot stretch a door frame across the panel.
+        int mask=int(-vSfParams.w);
+        vec2 room=min(fract(vUv),1.-fract(vUv))-vSfLayout.xy;
+        vec2 travel=abs(eye.xy)*depthUV/max(.14,eye.z);
+        vec2 taper=smoothstep(vec2(0.),max(vec2(.0001),travel*1.25),room);
+        depthUV*=min((mask&1)!=0?taper.x:1., (mask&2)!=0?taper.y:1.);
+    }
     vec2 coord=SfReliefUV(vUv,eye,depthUV);
     vec2 uv=SfPaletteTile(coord);
     vec4 normalHeight=SfSample(uv+vec2(.5,0.));

@@ -147,16 +147,20 @@ inline void validateRules(const Info& info, const Index& index, const std::strin
     require(doc.at("format") == 1 && (!doc.contains("applyToReplacements") || doc.at("applyToReplacements").is_boolean()) &&
             rules.is_object() && rules.size() <= 32768, "Unsupported Materials.json.");
     std::set<std::string> used;
+    std::map<std::string,std::string> tileAxes;
     for (const auto& [name, settings] : rules.items()) {
         Dimensions dims;
         require(textureName(name,dims) && index.contains(info.resources()+"/Textures/"+name) &&
                 settings.is_object(), "Missing material texture.");
         const bool pair=settings.value("palettePair",false);
+        const auto axes=settings.value("tileAxes",std::string{"xy"});
+        require(!settings.contains("tileAxes") || (pair &&
+                (axes=="none" || axes=="x" || axes=="y" || axes=="xy")), "Invalid material tile axes.");
         const auto source=settings.value("heightSource",std::string{});
         require((source.empty() || (source=="luma" && !settings.contains("atlas"))) &&
                 (!pair || settings.contains("atlas")), "Invalid material source.");
         for (const auto& [key,v]:settings.items()) {
-            if (key=="atlas" || key=="heightSource" || key=="palettePair") continue;
+            if (key=="atlas" || key=="heightSource" || key=="palettePair" || key=="tileAxes") continue;
             require(v.is_number(),"Invalid material parameter.");
             const auto num=v.get<double>();
             require((key=="roughness" && num>=0.07 && num<=1) ||
@@ -172,6 +176,7 @@ inline void validateRules(const Info& info, const Index& index, const std::strin
             require(validName(key) && index.contains(info.resources()+"/Materials/"+key+".png"), "Missing material atlas.");
             used.insert(key);
             if (pair) {
+                require(tileAxes.emplace(key,axes).first->second==axes, "Palette layers must use the same tile axes.");
                 const Dimensions size{dims.width*8,dims.height*8};
                 auto result=paired.emplace(info.resources()+"/Materials/"+key+".png",size);
                 require(result.first->second==size,"Incompatible palette atlas.");

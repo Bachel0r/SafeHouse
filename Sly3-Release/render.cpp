@@ -5516,6 +5516,7 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                                     if(!second.fTextured || second.icolor!=1 || second.tex==first.tex) continue;
                                     auto mate=overrides.find(second.tex);
                                     if(mate!=overrides.end() && mate->second.layered &&
+                                       mate->second.edgeMask==found->second.edgeMask &&
                                        mate->second.atlas==found->second.atlas) {
                                         addTex=second.tex;
                                         break;
@@ -5571,7 +5572,10 @@ void RenderPass(const SCENE& scene, const PASSVIEW& pv, const RENDEROPTS& native
                             // its first two fields for grain and a stable UV offset.
                             if(!localMaterial->atlas && localMaterial->width)
                                 r.spec0={localMaterial->grain,localMaterial->phase,0.f,1.f};
-                            r.spec1={f.metallic,f.roughness,0.f,f.emission};
+                            // Paired palettes have no emissive tile. Negative values
+                            // preserve the shader ABI and never reach guest surfaces.
+                            r.spec1={f.metallic,f.roughness,0.f,
+                                     localMaterial->edgeMask ? -float(localMaterial->edgeMask) : f.emission};
                             // Negative half-texel X selects height from a native grayscale surface.
                             const float halfX = localMaterial->atlas ? .5f : -.5f;
                             // Only authored pack surfaces use negative Z. Store the integer PBR

@@ -134,6 +134,22 @@ class PackTests(unittest.TestCase):
             with self.subTest(data=data[:30]):
                 self.reject(self.inputs([(TEX, data)]))
 
+    def test_tile_axes_follow_both_palette_layers(self):
+        shadow = TEX.split("/")[-1]
+        colour = '3x2_0123456789abcdef.png'
+        if colour == shadow:
+            colour = '3x2_1234567890abcdef.png'
+        def verify(a, b):
+            doc = {"format": 1, "materials": {shadow: a, colour: b}}
+            return pack.check_materials(json.dumps(doc).encode(), {shadow, colour}, {"surface"})
+        for axes in ("x", "y", "xy", "none"):
+            rule = {"atlas": "surface", "palettePair": True, "tileAxes": axes}
+            self.assertEqual(verify(rule, rule), {"surface": (24,16)})
+            for other in ({"tileAxes": "z"}, {"tileAxes": "none" if axes!="none" else "xy"},
+                          {"palettePair": False}):
+                with self.assertRaises(ValueError):
+                    verify(rule, dict(rule, **other))
+
     def test_materials_and_shader(self):
         for changes in ({CONFIG: None}, {MAT: None}, {MAT: png(22, 16)}, {MAT: png(23, 16)},
                         {MAT: png(24, 16)}, {CONFIG: self.payload[CONFIG].replace(b"3x2", b"2x3")},

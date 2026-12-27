@@ -124,7 +124,7 @@ def check_materials(data, textures, atlases):
             "Invalid Materials.json")
     rules = config.get("materials")
     require(isinstance(rules, dict) and len(rules) <= 32768, "Invalid material rules")
-    used, paired = set(), {}
+    used, paired, axes = set(), {}, {}
     for name, rule in rules.items():
         w, h = texture_size(name)
         require(name in textures and isinstance(rule, dict), f"Missing texture or invalid material: {name}")
@@ -135,7 +135,9 @@ def check_materials(data, textures, atlases):
                 and luma in ("", "luma") and not (atlas and luma), f"Invalid material source: {name}")
         limits = {"grain": (0, .15), "heightScale": (0, .12 if pair else .05),
                   "roughness": (.07, 1), "metallic": (0, 1), "normalScale": (0, 2), "emission": (0, 4)}
-        for key in rule.keys() - {"atlas", "heightSource", "palettePair"}:
+        if "tileAxes" in rule:
+            require(pair and rule["tileAxes"] in ("x", "y", "xy", "none"), f"Invalid tile axes: {name}")
+        for key in rule.keys() - {"atlas", "heightSource", "palettePair", "tileAxes"}:
             value = rule[key]
             require(key in limits and type(value) in (float, int)
                     and limits[key][0] <= value <= limits[key][1], f"Invalid {key} for {name}")
@@ -144,6 +146,8 @@ def check_materials(data, textures, atlases):
         if "atlas" in rule:
             used.add(pack_id(atlas))
         if pair:
+            wrap = rule.get("tileAxes", "xy")
+            require(axes.setdefault(atlas, wrap) == wrap, f"Conflicting tile axes: {atlas}")
             size = w * 8, h * 8  # Four quadrants, each holding a 4x surface.
             require(paired.setdefault(atlas, size) == size, f"Incompatible palette pair: {atlas}")
     require(used == atlases, "Missing or unused material atlas")

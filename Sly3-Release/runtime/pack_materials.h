@@ -23,6 +23,7 @@ struct Surface : commands::materialApi::Surface {
     float heightScale{};
     float grain{}, phase{};
     bool layered{};
+    unsigned edgeMask{}; // bits 0/1 keep the ray inside the base tile on U/V
 };
 struct MaterialSet {
     fs::path directory;
@@ -107,6 +108,10 @@ struct MaterialSet {
             };
             auto asset=d.value("atlas",std::string{});
             const bool paired=d.value("palettePair",false);
+            const auto axes=d.value("tileAxes",std::string{"xy"});
+            require(!d.contains("tileAxes") || (paired &&
+                    (axes=="none" || axes=="x" || axes=="y" || axes=="xy")),
+                    "Invalid tile axes for paired surface");
             if(replacement && d.contains("atlas") && !paired) return;
             require(!paired || !asset.empty(),"A palette pair requires an atlas");
             const float scale=param("heightScale",0,0,paired?.12f:.05f);
@@ -126,6 +131,8 @@ struct MaterialSet {
                 require(s.width==uint32_t(w)*4 && s.height==uint32_t(h)*4,
                         "Palette atlas must match the two 4x textures");
                 s.layered=true;
+                s.edgeMask=(axes.find('x')==axes.npos ? 1u : 0u) |
+                           (axes.find('y')==axes.npos ? 2u : 0u);
             }
             if(luma) {
                 s.width=w;
