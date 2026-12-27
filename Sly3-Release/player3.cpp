@@ -358,7 +358,7 @@ void FaceObject3(LO* ploActor, LO* plo)
 //   0x2C 0x154BA8 = 0x1421A0 (the reach ended, the object held / let go; not waited on)
 //   0x2D 0x154C00 = 0x1421F8 (interact kind 5, the held object put there);              done 0x154DA0 = 0x1423A0
 //   0x2E 0x154EF0 = 0x1424E0 (the prize interaction, kind 12);                          done 0x154F40 = 0x142530
-//   0x35 (pending only): done when the actor's interact kind 8 has ended
+//   0x35: only while crawling. The executor also tests the authored target radius.
 //   0x37 0x153F68 = 0x141968 (the actor launched to a point);                         done: its jump's state -1 (+0x33C)
 //   0x6A 0x172C30 + 0x172AE8 on the actor's +0x1108 object (the outfits, outfit3.cpp): the outfit n worn with the
 //        change's animation; done when the change is over (+0x48 == -1)
@@ -419,7 +419,7 @@ bool FActorCmdDone3(int id, LO* ploActor, int option)
     case 0x2B: return pa->n4C8 != 9;
     case 0x29: case 0x2D: return FActorPoseDone(pa);   // PAL 0x154D98
     case 0x2E: return pa->n4C8 != 12;
-    case 0x35: return pa->n4C8 != 8;
+    case 0x35: return pa->nSub4CC == -1 || pa->n4C8 != 8 || pa != PslyGlobal();
     case 0x4F:
         // A hit can end during a Grapple-Cam call. Penelope briefly reports
         // kind 0 before taking her first step. Keep the parallel idle (3960)
