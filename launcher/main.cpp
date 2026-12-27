@@ -592,6 +592,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     ui::requestFocus();
 
     int frames = 0, languageGeneration = cane::l10n::generation();
+    bool waitingForImport = false;
     ui::TouchScroll touchScroll;  // (a finger drags the page it is on)
     bool blockedLastFrame = false, wasBusy = false, windowHidden = false, wasFocused = false;
     std::string lastLabel;
@@ -658,8 +659,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         if (fixture) {
             io.DisplaySize = {static_cast<float>(fixture->width), static_cast<float>(fixture->height)};
             io.DisplayFramebufferScale = {1, 1};
-            replayNav(*fixture, frames, pad);
-            replayPointer(*fixture, frames);
+            if (!waitingForImport) {
+                replayNav(*fixture, frames, pad);
+                replayPointer(*fixture, frames);
+            }
         }
         faceSwap.end();
         ImGui::NewFrame();
@@ -907,7 +910,8 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         processing = fixture && fixture->live && shell.view == ui::View::Mods && sly3Mods.processingImport();
         if (processing) glfwWaitEventsTimeout(0.01);
 #endif
-        if (fixture && ++frames >= 10 + 4 * static_cast<int>(fixture->nav.size()) + 2 * static_cast<int>(fixture->pointer.size()) && glfwGetTime() >= fixture->delay && !processing) {
+        waitingForImport = processing && !fixture->dropMods.empty();
+        if (fixture && !waitingForImport && ++frames >= 10 + 4 * static_cast<int>(fixture->nav.size()) + 2 * static_cast<int>(fixture->pointer.size()) && glfwGetTime() >= fixture->delay && !processing) {
             screenshot(fw, fh, screenshotPath);
             if (!fixture->layoutPath.empty()) dumpLayout(cane::path(fixture->layoutPath), focus, shell);
             glfwSetWindowShouldClose(window, true);

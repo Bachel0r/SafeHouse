@@ -2,6 +2,7 @@
 
 #include "mod_archive.h"
 #include "mod_guest.h"
+#include "../../platform/shader_packs.h"
 #include "core/spawn.h"
 #include <atomic>
 #include <future>
@@ -305,13 +306,17 @@ inline Result dispatch(const Request& request, const std::atomic<bool>& stop) {
         // Older SDKs can reject an inventory containing regional files or a standalone launch.
         // Keep the explicit SlyForge button and use the game's reader for regional libraries.
         if (request.action == Action::OpenSdk || !modguest::supported()) return run(request, stop);
-        bool regional = request.regionalLibrary;
-        if (!regional && request.action == Action::Import) {
+        // Keep the Shader Engine review in the same window as the pending
+        // resource pack. The native reviewer still validates all grants,
+        // dependencies and guest code, even when Studio is installed.
+        bool native = request.regionalLibrary || request.id == slyforge::packs::engine;
+        if (!native && request.action == Action::Import) {
             mods::archive_detail::Contents archive;
             mods::archive_detail::open(archive, request.archive);
-            regional = regionalManifest(nlohmann::json::parse(archive.manifest, nullptr, false));
+            const auto mod = nlohmann::json::parse(archive.manifest, nullptr, false);
+            native = regionalManifest(mod) || (mod.contains("id") && mod["id"] == slyforge::packs::engine);
         }
-        if (!regional) return run(request, stop);
+        if (!native) return run(request, stop);
     }
 #endif
     if (stop) return {Status::Cancelled};

@@ -1,6 +1,27 @@
 // Included beside the shared synthetic ZIP test helpers. No disc data.
 namespace res = cane::mods::resource;
 
+// Model Python's offset-only ZIP64 entry without checking a multi-GB
+// fixture into Git. All compressed and expanded sizes still fit in 32 bits.
+std::string withZip64Offset(std::string zip,uint64_t offset) {
+    const auto at=zip.find("PK\1\2");
+    const auto end=zip.rfind("PK\5\6");
+    if (at==zip.npos || end==zip.npos || at+46>end) throw std::runtime_error("ZIP64 test fixture");
+    auto byte=[&](size_t i){return (unsigned char)zip.at(i);};
+    const auto extra=at+46+byte(at+28)+256*byte(at+29);
+    if (byte(at+30) || byte(at+31)) throw std::runtime_error("unexpected extra fields");
+    const uint32_t size=uint32_t(end-at)+12;
+    for (unsigned i=0;i<4;++i) {
+        zip.at(end+12+i)=char(size>>(i*8));
+        zip.at(at+42+i)=char(255);
+    }
+    zip.at(at+30)=12;
+    std::string info("\1\0\10\0",4);
+    for (unsigned i=0;i<8;++i) info.push_back(char(offset>>(i*8)));
+    zip.insert(extra,info);
+    return zip;
+}
+
 std::vector<Entry> makeResources(const std::string& version, bool effects=true) {
     unsigned char pixels[4*4*4]{};
     pixels[0]=static_cast<unsigned char>(version.at(0));
@@ -61,6 +82,12 @@ void resourcePackages(const World& world) {
         return inspect();
     };
     const auto v1=make("1.0.0");
+    const auto archive=zipOf(makeResources("1.0.0"));
+    write(w.archive,withZip64Offset(archive,0));
+    check(inspect().info.identity==v1.info.identity,"offset-only ZIP64 resource archive");
+    w.refused("offset outside archive",withZip64Offset(archive,archive.size()+100),[&]{inspect();});
+    w.refused("overflowing ZIP64 offset",withZip64Offset(archive,~uint64_t(0)-2),[&]{inspect();});
+    write(w.archive,archive);
     check(v1.info.identity==inspect("USA").info.identity && !fs::exists(live),"regional review has no install side effects");
     rejected([&]{inspect("Japan");},"resource region");
     check(!res::enoughSpace(4096,4097) && !res::enoughSpace(4096,4096) && res::enoughSpace(1ull<<32,3ull<<30),
