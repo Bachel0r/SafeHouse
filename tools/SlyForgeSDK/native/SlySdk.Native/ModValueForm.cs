@@ -95,8 +95,16 @@ internal static class ModValueForm
                     Default: JsonValue.Create(12)),
                 new Field("/impactDamagePerKmh", "Impact damage per km/h", "Botsschade per km/u", Min: 0, Max: 100,
                     Default: JsonValue.Create(1.25)),
-                new Field("/guardImpactThresholdKmh", "Guard impact threshold (km/h)", "Schadedrempel bewakers (km/u)", Min: 0, Max: 250,
+                new Field("/hardImpactsOnly", "Only fixed obstacles cause crash damage", "Alleen botsingsschade bij vaste obstakels",
+                    Help: "Hitting guards or breakable objects leaves the vehicle undamaged.",
+                    HelpNl: "De auto loopt geen schade op bij een botsing met bewakers of breekbare voorwerpen.",
+                    Default: JsonValue.Create(false)),
+                new Field("/guardImpactThresholdKmh", "Guard impact threshold (km/h)", "Botsdrempel bewakers (km/u)", Min: 0, Max: 250,
                     Default: JsonValue.Create(16)),
+                new Field("/pushGuards", "Push guards without damage", "Duw bewakers weg zonder schade",
+                    Help: "Above the guard impact threshold, push patrol guards away. The damage rate applies again when you turn this off.",
+                    HelpNl: "Boven de botsdrempel duw je patrouillerende bewakers weg. Bij uitschakelen geldt de ingestelde schade weer.",
+                    Default: JsonValue.Create(false)),
                 new Field("/guardDamagePerKmh", "Damage to guards per km/h", "Schade aan bewakers per km/u", Min: 0, Max: 100,
                     Default: JsonValue.Create(1.5))
             ], "Voertuiginstellingen"));

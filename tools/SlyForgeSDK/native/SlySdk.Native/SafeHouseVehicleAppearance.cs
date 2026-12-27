@@ -35,7 +35,9 @@ internal static class SafeHouseVehicleAppearance
         int MaximumHealth = 100, double ImpactThresholdKmh = 12, double ImpactDamagePerKmh = 1.25,
         double GuardImpactThresholdKmh = 16, double GuardDamagePerKmh = 1.5,
         double? SpeedKmh = null, double? ReverseKmh = null, double? SteerDegrees = null,
-        double? AccelerationMps2 = null, double? BrakeMps2 = null);
+        double? AccelerationMps2 = null, double? BrakeMps2 = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HardImpactsOnly = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PushGuards = false);
 
     internal static void SeedOptions(ProjectArchive archive) => archive.Entries.TryAdd(SettingsPath,
         Encoding.UTF8.GetBytes(DefaultSettingsJson()));
@@ -140,11 +142,15 @@ internal static class SafeHouseVehicleAppearance
         {
             maximum = options.MaximumHealth,
             impactThresholdKmh = options.ImpactThresholdKmh,
-            impactDamagePerKmh = options.ImpactDamagePerKmh
+            impactDamagePerKmh = options.ImpactDamagePerKmh,
+            hardImpactsOnly = options.HardImpactsOnly ? true : (bool?)null
         };
         var guardImpact = !binding.Addon || options is null ? null : new
         {
-            impactThresholdKmh = options.GuardImpactThresholdKmh, damagePerKmh = options.GuardDamagePerKmh
+            impactThresholdKmh = options.GuardImpactThresholdKmh,
+            // Older runtimes only read the damage rate. Keep the author's rate in the project for later.
+            damagePerKmh = options.PushGuards ? 0 : options.GuardDamagePerKmh,
+            pushOnly = options.PushGuards ? true : (bool?)null
         };
         var drive = !binding.Addon || options is null ? null : new
         {

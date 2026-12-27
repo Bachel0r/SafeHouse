@@ -75,8 +75,89 @@ public partial class MainWindow
             || SafeHouseGadgetDefinitions.PackageEntries(archive.Entries, archive.Manifest).Any(entry => ModValueForm.IsSource(entry.Path)))
             throw new InvalidOperationException("The custom form changed unrelated data or leaked into the runtime package.");
 
+        SmokeVehicleImpactOptions(output);
         File.WriteAllText(Path.Combine(output, "value-forms-pass.txt"),
-            "PASS · actual WPF JSON designer and generated forms · Jetpack and generic nested JSON · limits · preserved fields · .slyn round-trip");
+            "PASS · actual WPF JSON designer and generated forms · Jetpack and generic nested JSON · limits · preserved fields · .slyn round-trip · vehicle impacts EN/NL");
+    }
+
+    private void SmokeVehicleImpactOptions(string output)
+    {
+        const string settings = SafeHouseVehicleAppearance.SettingsPath;
+        const string definition = "files/vehicles.json";
+        CreateModProject("Vehicle options", "SlyForge", ModKinds().Single(template => template.Id == "rc-vehicle"));
+        var archive = project!;
+        var original = Export(archive);
+        var initialSettings = archive.ReadText(settings);
+        var defaults = ModValueForm.ReadObject(initialSettings);
+        if (defaults.ContainsKey("hardImpactsOnly") || defaults.ContainsKey("pushGuards"))
+            throw new InvalidOperationException("The legacy starter settings changed.");
+        Check(original, false, false);
+        var previous = (Hard: false, Push: false);
+        Edit(english: true, hard: false, push: false);
+        if (archive.ReadText(settings) != initialSettings)
+            throw new InvalidOperationException("Applying the unchanged vehicle form rewrote the starter settings.");
+        Edit(english: true, hard: true, push: false);
+        Edit(english: false, hard: true, push: true);
+        var file = Path.Combine(output, "Vehicle impact options.slyn");
+        archive.Save(file);
+        var enabled = Export(ProjectArchive.Load(file));
+        Check(enabled, true, true);
+        Edit(english: false, hard: false, push: true);
+        Edit(english: true, hard: false, push: false);
+        if (!original.SequenceEqual(Export(archive)))
+            throw new InvalidOperationException("Switching both options off must restore the original vehicle bytes.");
+
+        // A standalone behavior.2 project owns its vehicle JSON, including formatting and custom fields.
+        var guest = ProjectArchive.Create("Canal Coupe GT", "SlyForge", "");
+        guest.Manifest["guestBehavior"] = "vehicle";
+        guest.Manifest["policyVersion"] = 2;
+        var loose = JsonNode.Parse(enabled)!;
+        var vehicle = loose["vehicles"]![0]!;
+        vehicle["id"] = guest.Manifest["id"]!.GetValue<string>();
+        vehicle["displayName"] = guest.Name;
+        vehicle["model"] = "assets/models/vehicles/body.glb";
+        vehicle["custom"] = 17;
+        guest.SetText(definition, ModValueForm.Serialize(loose));
+        var standalone = guest.Entries[definition].ToArray();
+        guest.Entries[GuestVehicleLink.Body] = archive.Entries[SafeHouseVehicleAppearance.Read(archive)!.Asset];
+        var guestFile = Path.Combine(output, "Standalone vehicle.slyn");
+        guest.Save(guestFile);
+        var loaded = ProjectArchive.Load(guestFile);
+        if (SafeHouseVehicleAppearance.PackageEntries(loaded.Entries, loaded.Manifest).Any() ||
+            !GuestBehavior.Assets(GuestBehavior.Kind(loaded), "canal-coupe-gt", GuestBehavior.Extended(loaded)).Contains(definition) ||
+            !loaded.Entries[definition].SequenceEqual(standalone))
+            throw new InvalidOperationException("The standalone vehicle definition was replaced or rewritten.");
+
+        void Edit(bool english, bool hard, bool push)
+        {
+            Run(english ? "language-en" : "language-nl");
+            WithDialog(english ? "Vehicle settings" : "Voertuiginstellingen", OpenVehicleSettings, dialog =>
+            {
+                var fixedOnly = Input<CheckBox>(dialog, english ? "Only fixed obstacles cause crash damage" : "Alleen botsingsschade bij vaste obstakels");
+                var guards = Input<CheckBox>(dialog, english ? "Push guards without damage" : "Duw bewakers weg zonder schade");
+                if (fixedOnly.IsChecked != previous.Hard || guards.IsChecked != previous.Push)
+                    throw new InvalidOperationException("Vehicle impact settings changed on reopen.");
+                fixedOnly.IsChecked = hard;
+                guards.IsChecked = push;
+                Press(dialog, english ? "Apply values" : "Pas waarden toe");
+            });
+            Check(Export(archive), hard, push);
+            previous = (hard, push);
+        }
+
+        static byte[] Export(ProjectArchive source) =>
+            SafeHouseVehicleAppearance.PackageEntries(source.Entries, source.Manifest).Single(entry => entry.Path == definition).Bytes;
+
+        static void Check(byte[] bytes, bool hard, bool push)
+        {
+            var car = JsonNode.Parse(bytes)!["vehicles"]![0]!;
+            var health = car["health"]!.AsObject();
+            var guards = car["guardImpact"]!.AsObject();
+            if (health.ContainsKey("hardImpactsOnly") != hard || hard && !health["hardImpactsOnly"]!.GetValue<bool>() ||
+                guards.ContainsKey("pushOnly") != push || push && !guards["pushOnly"]!.GetValue<bool>() ||
+                guards["damagePerKmh"]!.GetValue<double>() != (push ? 0 : 1.5))
+                throw new InvalidOperationException("Unexpected vehicle impact policy or guard damage on export.");
+        }
     }
 
     private void WithDialog(string title, Action show, Action<Window> inspect)

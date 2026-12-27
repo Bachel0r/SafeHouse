@@ -134,8 +134,12 @@ internal static class JsonSchemaAssistance
             "Getal · 0–250 km/u minimale botssnelheid voor voertuigschade."),
         FieldFor(nameof(Vehicle.ImpactDamagePerKmh), "Number · 0–100 HP per km/h above the threshold.",
             "Getal · 0–100 HP per km/u boven de schadedrempel."),
-        FieldFor(nameof(Vehicle.GuardImpactThresholdKmh), "Number · 0–250 km/h minimum contact speed for guard damage.",
-            "Getal · 0–250 km/u minimale botssnelheid om bewakers te raken."),
+        FieldFor(nameof(Vehicle.HardImpactsOnly), "Boolean · only collisions with fixed obstacles cause crash damage to the vehicle.",
+            "Booleaanse waarde · alleen botsingen met vaste obstakels veroorzaken botsingsschade aan de auto."),
+        FieldFor(nameof(Vehicle.GuardImpactThresholdKmh), "Number · 0–250 km/h minimum contact speed to push or damage guards.",
+            "Getal · 0–250 km/u minimale botssnelheid om bewakers weg te duwen of schade toe te brengen."),
+        FieldFor(nameof(Vehicle.PushGuards), "Boolean · push patrol guards away without hurting them, regardless of the guard damage rate.",
+            "Booleaanse waarde · duw patrouillerende bewakers weg zonder ze te verwonden, ongeacht de ingestelde schade."),
         FieldFor(nameof(Vehicle.GuardDamagePerKmh), "Number · 0–100 damage per km/h above the guard threshold. Zero disables it.",
             "Getal · 0–100 schade per km/u boven de drempel voor bewakers. Nul schakelt de schade uit.")
     ];
