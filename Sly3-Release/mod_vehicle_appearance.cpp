@@ -65,6 +65,7 @@ struct Appearance
     float waterDepthMetres = 0.5f;
     bool headlightsEnabledAtSpawn = false;
     float headlightsRangeMetres = 0.0f;
+    float beamIntensity = 0.f;
     float cameraPitchOffsetDegrees = 18.0f;
     float cameraDistanceScale = 1.10f;
     ModVehicleFeedbackSettings feedback;
@@ -322,6 +323,9 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
     {
         result.headlightsEnabledAtSpawn = lights->at("enabledAtSpawn").get<bool>();
         result.headlightsRangeMetres = lights->at("rangeMetres").get<float>();
+        result.beamIntensity = lights->value("beamIntensity", 0.f);
+        if (!std::isfinite(result.beamIntensity) || result.beamIntensity < 0.f || result.beamIntensity > 2.f)
+            throw std::runtime_error("Headlight beam intensity must be between 0 and 2");
         if (!std::isfinite(result.headlightsRangeMetres) || result.headlightsRangeMetres < 2 || result.headlightsRangeMetres > 40)
             throw std::runtime_error("Headlight range must be between 2 and 40 metres");
     }
@@ -599,7 +603,7 @@ bool ReadGuestVehicle(const std::string& id, ModVehicleSpawnSource& source)
     const auto& [key, a, guest] = it->second;
     source = {id, key.first, key.second, a.waterBehavior, a.waterDepthMetres, a.displayName,
               a.headlightsEnabledAtSpawn, a.headlightsRangeMetres, a.cameraPitchOffsetDegrees,
-              a.cameraDistanceScale, true, a.feedback, a.drive};
+              a.cameraDistanceScale, true, a.feedback, a.drive, a.beamIntensity};
     return true;
 }
 
@@ -744,7 +748,8 @@ bool FReadModVehicleSpawnSource(ModVehicleSpawnSource& source, std::string& erro
     const auto& appearance = addon ? addons.begin()->second.appearance : appearances.begin()->second;
     source = {appearance.id, key.first, key.second, appearance.waterBehavior, appearance.waterDepthMetres, appearance.displayName,
               appearance.headlightsEnabledAtSpawn, appearance.headlightsRangeMetres,
-              appearance.cameraPitchOffsetDegrees, appearance.cameraDistanceScale, addon, appearance.feedback, appearance.drive};
+              appearance.cameraPitchOffsetDegrees, appearance.cameraDistanceScale, addon, appearance.feedback, appearance.drive,
+              appearance.beamIntensity};
     if (addonOnly && addons.size() > 1)
         std::printf("vehicle spawn: %zu addons registered; this menu uses %s\n", addons.size(), appearance.id.c_str());
     return true;

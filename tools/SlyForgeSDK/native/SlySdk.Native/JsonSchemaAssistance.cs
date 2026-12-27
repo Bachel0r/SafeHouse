@@ -125,6 +125,8 @@ internal static class JsonSchemaAssistance
         FieldFor(nameof(Vehicle.HeadlightsEnabledAtSpawn), "Boolean · turn the headlights on when the car is placed.",
             "Booleaanse waarde · zet de koplampen aan bij het plaatsen."),
         FieldFor(nameof(Vehicle.HeadlightsRangeMetres), "Number · 2–40 metres.", "Getal · 2–40 meter."),
+        FieldFor(nameof(Vehicle.BeamIntensity), "Number · 0–2. Use 1 for lens glow and beams, 0 for surface light only.",
+            "Getal · 0–2. Kies 1 voor gloed en lichtbundels, 0 voor alleen licht op oppervlakken."),
         FieldFor(nameof(Vehicle.CameraPitchOffsetDegrees), "Number · 0–30° extra downward tilt for a higher follow camera.",
             "Getal · 0–30° extra neerwaartse hoek voor een hogere volgcamera."),
         FieldFor(nameof(Vehicle.CameraDistanceScale), "Number · 0.8–1.7 × native follow distance.",

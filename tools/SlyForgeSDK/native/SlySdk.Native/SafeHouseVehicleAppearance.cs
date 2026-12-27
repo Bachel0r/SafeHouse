@@ -37,7 +37,8 @@ internal static class SafeHouseVehicleAppearance
         double? SpeedKmh = null, double? ReverseKmh = null, double? SteerDegrees = null,
         double? AccelerationMps2 = null, double? BrakeMps2 = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HardImpactsOnly = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PushGuards = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PushGuards = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double BeamIntensity = 0);
 
     internal static void SeedOptions(ProjectArchive archive) => archive.Entries.TryAdd(SettingsPath,
         Encoding.UTF8.GetBytes(DefaultSettingsJson()));
@@ -60,6 +61,8 @@ internal static class SafeHouseVehicleAppearance
             throw new InvalidDataException("Select a water behavior and a depth of .05–5 metres.");
         if (!double.IsFinite(options.HeadlightsRangeMetres) || options.HeadlightsRangeMetres is < 2 or > 40)
             throw new InvalidDataException("Choose a headlight range of 2–40 metres.");
+        if (!double.IsFinite(options.BeamIntensity) || options.BeamIntensity is < 0 or > 2)
+            throw new InvalidDataException("Choose a headlight beam intensity of 0–2.");
         if (!double.IsFinite(options.CameraPitchOffsetDegrees) || options.CameraPitchOffsetDegrees is < 0 or > 30
             || !double.IsFinite(options.CameraDistanceScale) || options.CameraDistanceScale is < .8 or > 1.7)
             throw new InvalidDataException("Choose a camera pitch offset of 0–30° and a distance scale of 0.8–1.7.");
@@ -136,7 +139,12 @@ internal static class SafeHouseVehicleAppearance
         var mounts = ReadMounts(document.RootElement);
         var options = ReadOptions(entries);
         var water = options is null ? null : new { behavior = options.WaterBehavior, depthThreshold = options.WaterDepthMetres };
-        var headlights = options is null ? null : new { enabledAtSpawn = options.HeadlightsEnabledAtSpawn, rangeMetres = options.HeadlightsRangeMetres };
+        var headlights = options is null ? null : new
+        {
+            enabledAtSpawn = options.HeadlightsEnabledAtSpawn,
+            rangeMetres = options.HeadlightsRangeMetres,
+            beamIntensity = options.BeamIntensity == 0 ? (double?)null : options.BeamIntensity
+        };
         var camera = options is null ? null : new { pitchOffsetDegrees = options.CameraPitchOffsetDegrees, distanceScale = options.CameraDistanceScale };
         var health = !binding.Addon || options is null ? null : new
         {

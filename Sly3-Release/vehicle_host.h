@@ -31,6 +31,7 @@ struct ModVehicleSpawnSource
     bool addon = false;
     ModVehicleFeedbackSettings feedback;
     ModVehicleDriveSettings drive;
+    float beamIntensity = 0.f;
 };
 
 bool StartModVehicleSpawnPlaytest(SW* world, std::string& error);
