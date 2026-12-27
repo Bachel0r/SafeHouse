@@ -536,6 +536,7 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool t
     }
     // A successful commit cannot be undone. Keep its receipt if a file is
     // locked or the launcher closes, and finish from the next import worker.
+    progress.committed=true;
     staging.path.clear();
     try { cleanCommitted(t,progress); } catch (const std::exception&) {}
 }

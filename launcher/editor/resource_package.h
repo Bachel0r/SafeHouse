@@ -234,10 +234,12 @@ inline Package inspect(zip::Contents& contents) {
 
 struct Progress {
     std::atomic<bool> cancel{false};
+    std::atomic<bool> committed{false};
     std::atomic<uint64_t> bytes{0}, total{0};
     std::atomic<unsigned> files{0}, fileCount{0};
     enum class Phase { Checking, Extracting, Installing };
     std::atomic<Phase> phase{Phase::Checking};
+    bool canCancel() const { return phase!=Phase::Installing && !committed && !cancel; }
     void check() const { require(!cancel, "Cancelled"); }
 };
 

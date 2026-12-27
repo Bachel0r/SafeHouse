@@ -75,7 +75,9 @@ void resourcePackages(const World& world) {
     };
     auto run=[&](const res::Review& r) {
         res::Progress progress;
+        check(progress.canCancel(),"a fresh package check should be cancellable");
         res::apply(root,r,progress);
+        check(progress.committed && !progress.canCancel(),"cleanup cannot cancel a committed version");
     };
     auto make=[&](const std::string& version,bool preset=true) {
         write(w.archive,zipOf(makeResources(version,preset)));

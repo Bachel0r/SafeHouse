@@ -57,6 +57,10 @@ Set `heightScale` to zero to disable displacement. A single-layer material can u
 - Use 1–31 lowercase ASCII letters, digits or hyphens for pack, atlas and preset IDs. Begin with a letter or digit and avoid reserved device names. Keep the pack ID and preset ID stable across updates. Increment the three-part numeric version. The launcher retains one previous installation.
 - A pack may include one optional `post.frag` with a `vec3 sfShade(...)` entry point. The launcher checks the shader language on import. Distribute the shader loader separately. Do not mix guest binaries or executable scripts into a resource package.
 - Limits apply to both compressed and extracted sizes (4 GiB each), entry count (50,000), textures (32,768), material atlases (8,192), individual PNGs (96 MiB), material rules (4 MiB), shader source (16 KiB), index (8 MiB) and manifest (32 KiB). The launcher checks free space for staging before replacing a version.
-- Validation includes file paths, PNG dimensions, pixel data, checksums and references. The launcher stages the new files, verifies managed files before replacing them and records recovery steps. Reopen the launcher after an interruption. If a folder or file conflicts, preserve your edits and resolve the conflict before retrying.
+- Validation includes file paths, PNG dimensions, pixel data, checksums and references. The launcher stages the new files, verifies managed files before replacing them and records recovery steps. If a folder or file conflicts, preserve your edits and resolve the conflict before retrying.
+
+## Recover after an interruption
+
+Reopen the launcher and return to Mods. An unfinished change of the active version rolls back. Retry the same package if extraction stopped before the version change. Once the new selection is committed, it stays active and cancellation is disabled while the launcher checks the retired files. If cleanup was interrupted or a file was locked, close any application holding that file. The next resource import or installed-version check retries cleanup against the saved manifest and file hashes. It leaves changed files, links and unrecognized content alone.
 
 Run `python scripts/sly3/test_pack_resources.py` for the synthetic package checks. The native launcher package tests also exercise installation, updates and recovery.

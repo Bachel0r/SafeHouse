@@ -180,8 +180,9 @@ public:
         const ImVec2 size{stacked?width:0.f,controlHeight()};
         ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.f,width-buttons));
         if (busy()) {
-            ImGui::BeginDisabled(progress->phase==Progress::Phase::Installing || progress->cancel);
-            if (button(first,Tone::Secondary,size) || back) progress->cancel=true;
+            const bool canCancel=progress->canCancel();
+            ImGui::BeginDisabled(!canCancel);
+            if ((button(first,Tone::Secondary,size) || back) && canCancel) progress->cancel=true;
             ImGui::EndDisabled();
         } else if (!dismiss) {
             dismiss=button(first,Tone::Secondary,size) || back;
