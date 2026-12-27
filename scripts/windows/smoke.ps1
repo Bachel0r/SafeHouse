@@ -12,7 +12,8 @@ param(
     [Parameter(Mandatory)] [string] $Dist,
     [string] $Mesa,
     [string] $Shots = (Join-Path ([IO.Path]::GetTempPath()) 'safehouse-smoke'),
-    [switch] $UpdateTest
+    [switch] $UpdateTest,
+    [switch] $CheckShaderc
 )
 $ErrorActionPreference = 'Stop'
 $Dist = (Resolve-Path $Dist).Path
@@ -20,6 +21,13 @@ New-Item -ItemType Directory -Force $Shots | Out-Null
 $failures = [Collections.Generic.List[string]]::new()
 function Check([bool] $ok, [string] $what) {
     if ($ok) { Write-Host "ok   $what" } else { Write-Host "FAIL $what"; $failures.Add($what) }
+}
+
+function Test-ShaderCompiler([string] $Folder) {
+    if (!$CheckShaderc) { return }
+    $script = Join-Path $PSScriptRoot '..\slyforge-full\stage_shaderc.py'
+    & python -I $script check $Folder
+    Check ($LASTEXITCODE -eq 0) "Vulkan shader compiler and notices in $Folder"
 }
 
 # Runs EXE with ARGS (the launcher is a GUI program: its output only reaches redirected handles), returns
@@ -110,6 +118,7 @@ Check (-not (Get-ChildItem $installed -File | Where-Object Extension -in '.cmd',
 Check (Test-Path (Join-Path $installed 'Uninstall.exe')) 'installed Uninstall.exe'
 Check (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SafeHouse') 'listed in Apps & features'
 CheckImports $bin
+Test-ShaderCompiler $bin
 
 # --- The launcher's command line and the games' self-tests
 $launcher = Join-Path $bin 'safehouse.exe'
@@ -167,6 +176,7 @@ Check (Test-Path (Join-Path $portableRoot 'portable.txt')) 'portable zip has por
 Check (Test-Path (Join-Path $portableRoot 'SafeHouse.exe')) 'portable zip has SafeHouse.exe at the top'
 Check ((Run (Join-Path $portableBin 'safehouse.exe') '--installs').Code -eq 0) 'portable safehouse --installs'
 CheckImports $portableBin
+Test-ShaderCompiler $portableBin
 
 # --- Updates in place (launcher/update.h): safehouse --update stages the package from the fake release; a helper
 # copied to .update\helper swaps the files once the launcher has exited and writes update-result.json.
