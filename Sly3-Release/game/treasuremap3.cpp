@@ -370,6 +370,22 @@ struct INITMAP3
 } s_initmap3;
 }  // namespace
 
+// PAL 0x279E90 draws only the points appended at 0x27A000. Our points are separate clones,
+// so a task removing the map (option 1416) does not by itself hide the trail. Keep reached
+// points when the map is put away mid-puzzle, up to its idle timeout (PAL 0x279498).
+bool FTreasurePrintDrawn3(const SW* psw, const LO* plo)
+{
+    const MAP3* m = s_pmapHeld;
+    if (!m || m->psw != psw || !m->plo->fInWorld || m->state <= 0) return false;
+    if (m->state == 1 && g_clock.t - m->tState > 180.0f) return false;
+    const auto contains = [plo](const MAP3::PRINTS& pr) {
+        for (int i = 0; i < pr.c; ++i)
+            if (pr.apalo[size_t(i)] == plo) return true;
+        return false;
+    };
+    return contains(m->marks) || contains(m->steps);
+}
+
 // orig3 0x279C28: the world's treasure map (class 0x99), in the world and not pending (0x2796A0)
 LO* PloTreasureMap3()
 {

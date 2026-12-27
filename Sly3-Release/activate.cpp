@@ -1,6 +1,7 @@
 #include "../platform/switch/xf_links.h"
 #include "pickup.h"
 #include "game/sly3.h"
+#include "game/treasuremap3.h"
 #include "actor.h"
 #include "gang.h"
 #include "damage.h"
@@ -643,6 +644,8 @@ bool FAloDrawn(const SW* psw, const ALO* palo)
     // update 0x169868 works only while both players (+0x130 / +0x134) are set. Natively it was drawn always (the turf
     // war's single-player Carmelita had both arrows on her): drawn only in a two-player game.
     if (palo->Cid() == 0x7D && !split3::FActive()) return false;
+    // The map's print models have their own draw slot (PAL 0x279E90). A placed model alone is not a print.
+    if (palo->Cid() == 0x7F && !FTreasurePrintDrawn3(psw, palo)) return false;
     // orig: 0x001425B0 (the actors' draw, also under Sly's 0x18A238): an actor using its binocucom (+0xF04 1, on)
     // is not drawn, but in the binocucom view 2 (U19: Sly / Bentley / Murray hidden while looking through it)
     if (pfnDraw == 0x1425B0 || pfnDraw == 0x18A238)
