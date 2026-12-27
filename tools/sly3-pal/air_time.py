@@ -11,7 +11,7 @@ import replay
 FLAGS = {
     "SLY3_EPMDONE": "m0_jbintro,m0_navigate,m0_climb,m1_ball",
     "SLY3_EPMPROGRESS": "murray.apukCur.0=17",
-    "SLY2_LANGUAGE": "english", "SLY3_CHALPRINT": "1", "SLY3_BCASTPRINT": "1",
+    "SLY2_LANGUAGE": "english", "SLY3_CHALPRINT": "2", "SLY3_BCASTPRINT": "1",
 }
 START = (
     "flow: world 0 dvd_menu loaded ",
@@ -45,7 +45,13 @@ EXPIRED = (
 def events(lines):
     remaining = []
     combined = None
+    paused_samples = 0
     for line in lines:
+        # The challenge prints a sample every 60 fixed steps. Its counter
+        # stops while the players are locked, even as the world keeps ticking.
+        if (combined is None and line.startswith("challenge3: frame value ") and
+                " state 1 paused 1 pending 0 " in line):
+            paused_samples += 1
         if line.startswith(READ):
             reading = line[len(READ):].strip()
             try:
@@ -61,11 +67,12 @@ def events(lines):
             if len(remaining) != 6 or not math.isclose(combined, 45 * sum(remaining), abs_tol=0.001):
                 raise ValueError(f"Bad final time {combined} from {remaining}")
         if combined is not None and line.startswith("route: completed at frame "):
-            # The result screen pauses the simulation. Check all six intervals
-            # independently against the world clock, allowing for fixed steps.
+            # This route crosses a two-second scripted pause on the way to
+            # the first tank. Exclude only the observed pause from world time.
             elapsed = float(line.split("(t ")[1].split(")")[0])
-            if not math.isclose(combined + elapsed, 270, abs_tol=0.25):
-                raise ValueError(f"Bad remaining time {combined} with {elapsed} elapsed")
+            active = elapsed - paused_samples * 60 * (1001 / 60000)
+            if paused_samples != 2 or not math.isclose(combined + active, 270, abs_tol=0.25):
+                raise ValueError(f"Bad remaining time {combined} at {elapsed} with {paused_samples} paused samples")
         yield line
 
 
