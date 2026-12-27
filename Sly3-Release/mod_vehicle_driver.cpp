@@ -404,7 +404,7 @@ struct PoseTransition
         returning = resume;
     }
 
-    void Sample(ALO* actor)
+    void Sample(ALO* actor, bool planting = false)
     {
         if (actor != player || actor->axf.size() != joints.size()) return;
         // The destination is a live clip. Following the remaining fraction
@@ -414,6 +414,11 @@ struct PoseTransition
         elapsed = std::min(duration, elapsed + std::max(0.f, g_clock.dt));
         const float u = Ease(elapsed / duration);
         const float advance = u >= 1.f ? 1.f : std::clamp((u - previous) / (1.f - previous), 0.f, 1.f);
+        // A planted driver can start the handle clip on either running foot.
+        // The live joint target can flip at the end of the crossfade as
+        // the leg straightens. Continue along the short arc across frames
+        // instead of spending the remaining rotation in that last frame.
+        const float maxArc = glm::radians(std::min(45.f, 960.f * std::max(0.f, g_clock.dt)));
         float step = 0.f;
         size_t peak = 0;
         size_t count = 0;
@@ -425,6 +430,19 @@ struct PoseTransition
             if (xf->pxfRef && xf != PxfPos(actor) && xf != PxfRot(actor) && xf != PxfObj(actor))
             {
                 xf->mat = BlendJoint(j.last, xf->mat, advance);
+                if (planting && glm::determinant(glm::mat3(j.last)) > .00001f
+                    && glm::determinant(glm::mat3(xf->mat)) > .00001f)
+                {
+                    const auto a = glm::quat_cast(glm::mat3(RigidBasis(j.last)));
+                    const auto b = glm::quat_cast(glm::mat3(RigidBasis(xf->mat)));
+                    const float cosine = glm::clamp(std::abs(glm::dot(a, b)), 0.f, 1.f);
+                    if (cosine < std::cos(maxArc * .5f))
+                    {
+                        const auto target = xf->mat;
+                        xf->mat = BlendJoint(j.last, target, maxArc / (2.f * std::acos(cosine)));
+                        xf->mat[3] = target[3];
+                    }
+                }
                 if (TracePose() && glm::determinant(glm::mat3(j.last)) > .00001f
                     && glm::determinant(glm::mat3(xf->mat)) > .00001f)
                 {
@@ -489,11 +507,19 @@ glm::mat4 DoorLean(const glm::vec3& handle, float phase)
         while (position->pxfRef && position->kind != 1) position = position->pxfRef;
         if (!position->pxfRef || position->tag != anchor->tag) position = anchor;
         if (position == PxfObj(player) || position == PxfPos(player) || position == PxfRot(player)) continue;
-        const auto delta = glm::vec3(inverse * anchor->matWorld[3] - anchor->matWorld[3]);
+        const auto contact = anchor->matWorld * glm::vec4(pair.vecA0, 1.f);
+        const auto delta = glm::vec3(inverse * contact - contact);
+        const auto upper = pair.apxf[1]->mat;
+        const auto lower = pair.apxf[2]->mat;
         const float twist = pair.gWeight;
         position->mat[3] += glm::vec4(glm::inverse(glm::mat3(position->pxfRef->matWorld)) * delta, 0);
         UpdateXfWorlds(player);
         SolveAloPair(player, &pair);
+        // Fade in the ankle solve over the first few degrees of lean so
+        // the authored knee pose survives a grazing reach.
+        const float plant = Ease(weight * angle / glm::radians(4.f));
+        pair.apxf[1]->mat = BlendJoint(upper, pair.apxf[1]->mat, plant);
+        pair.apxf[2]->mat = BlendJoint(lower, pair.apxf[2]->mat, plant);
         pair.gWeight = twist;
     }
     UpdateAloHierarchyWorlds(player);
@@ -901,7 +927,7 @@ void UpdateModVehicleDriver(SW* world)
             const float length = PasegdOf(s_reach.playing->paseg)->tMax;
             s_reach.time = std::min(length, s_reach.time + std::max(g_clock.dt, 0.0f) * ClipSpeed(*clip));
             SetAsegaTime(s_reach.playing, 0, s_reach.time, 0.0f);
-            s_pose.Sample(s_reach.player);
+            s_pose.Sample(s_reach.player, s_reach.staged);
             glm::mat4 handle(1.0f);
             if (s_reach.car->fInWorld && FModVehicleDoorMountTransform(s_reach.source, s_reach.car,
                 "driver_handle", "left_door_hinge", handle))
