@@ -107,6 +107,7 @@ check(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVI
 ROOT.mkdir()
 provenance = {"repository": REPO, "commit": SHA, "branch": BRANCH}
 collect("slyforge-workbench.yml", os.environ.get("WORKBENCH_RUN", ""),
-        {"studio": "SlyForge-Studio-win-x64.zip", "portable": "SlyForge-Portable-win-x64.zip"})
+        {"studio": "SlyForge-Studio-win-x64.zip", "portable": "SlyForge-Portable-win-x64.zip",
+         "glsl": "SlyForge-GLSL-win-x64.zip"})
 collect("slyforge-host.yml", os.environ.get("HOST_RUN", ""), {"host": "SlyForge-host-windows-x64-" + SHA})
 (ROOT / "inputs.json").write_text(json.dumps(provenance, indent=2), encoding="utf-8")

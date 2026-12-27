@@ -59,6 +59,7 @@ EXAMPLES = {
 PROJECTS = {f"Samples/{folder}/{file}" for folder, (file, _) in EXAMPLES.items()}
 PACKAGES = {name + ".sly3mod" for _, name in EXAMPLES.values()}
 ASTRA = "astra-jetpack-pro.sly3mod"
+GLSL = "shader-engine.sly3mod"
 REQUIRED = NATIVE | PROJECTS | {"SlyForge.Project.ico", "GuestSDK/include/sly/sdk.h", "GuestSDK/sly-validate.exe",
                      "licenses/nlohmann-json.txt",
                      "licenses/LLVM.txt", "licenses/libxml2.txt", "licenses/MoonSharp.txt",
@@ -126,7 +127,7 @@ def unpack(label, dest, prefix, origin):
             file.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info) as inp, file.open("xb") as out:
                 shutil.copyfileobj(inp, out, 1024**2)
-    if label != "host":
+    if label in ("studio", "portable"):
         stamp = (dest / "BUILD.txt").read_text(encoding="utf-8").splitlines()
         checked(stamp.count("Source commit " + SHA) == 1, "wrong Workbench revision")
 
@@ -170,6 +171,35 @@ def validate_studio():
     for path in (STUDIO / "GuestSDK/include").rglob("*"):
         if path.is_file():
             checked(sha(path) == sha(wb.SDK / "guest" / path.relative_to(STUDIO / "GuestSDK")), "header " + path.name)
+
+
+def add_shader_example(root):
+    # This project is rebuilt for the same commit by Workbench. Bind both
+    # the loose checkout and the package's live shader sources to its snapshot.
+    sample = root / "samples/shader-studio"
+    payload = WORK / "glsl"
+    project = "Studio Look.slyn"
+    stages = {"screen.vert", "post.frag", "common.glsl"}
+    loose = {"manifest.json", "src/main.cpp"} | {"src/" + f for f in stages}
+    checked(set(list_files(payload)) == {GLSL, project} | {"source/" + f for f in loose},
+            "unexpected GLSL sample files")
+    checked(sha(payload / project) == sha(sample / project), "wrong shader project revision")
+    with zipfile.ZipFile(payload / project) as workspace, zipfile.ZipFile(payload / GLSL) as mod:
+        checked({f for f, _ in members(workspace)} == loose | {"mod.json"}, project)
+        checked({f for f, _ in members(mod)} == {"mod.json", "binaries/main.wasm"}, GLSL)
+        for path in loose:
+            data = (payload / "source" / path).read_bytes()
+            checked(data == workspace.read(path) == (sample / path).read_bytes().replace(b"\r\n", b"\n"),
+                    "shader checkout " + path)
+        wasm = mod.read("binaries/main.wasm")
+        key = b"slyforge.shaders.1"
+        checked(wasm.count(key) == 1 and json.loads(wasm.split(key)[1]) == {
+            "studio-look": {f: workspace.read("src/" + f).decode("utf-8") for f in stages}},
+            "packaged shader source")
+    dest = STUDIO / "Samples/shader-studio"
+    shutil.copytree(payload / "source", dest)
+    shutil.copyfile(payload / project, dest / project)
+    shutil.copyfile(payload / GLSL, STUDIO / "Packages" / GLSL)
 
 
 def add_examples():
@@ -223,6 +253,7 @@ def add_examples():
                 checked(model.read_bytes() == z.read("editor/jetpack/source.glb"), "Astra editable model")
                 shutil.copyfile(model, path / model.name)
         checked(json.loads((path / "manifest.json").read_bytes())["id"] == mod_id, folder)
+    add_shader_example(root)
 
 
 def validate_host(run):
@@ -438,13 +469,13 @@ def smoke(folder):
             not (empty / "missing.sfb").exists(), "embedded skin reader must reject missing game data")
     wb.run(staged / "SlyForge.Cli.exe", "doctor", cwd=staged)
     cli = PORTABLE / "SlyForge.Portable.exe"
-    for name in sorted(PACKAGES | {ASTRA}):
+    for name in sorted(PACKAGES | {ASTRA, GLSL}):
         package = staged / "Packages" / name
         report = wb.run(cli, "inspect", package, "--region", "both", capture=True)
         checked(report["regions"] == ["Europe", "USA"] and report["capabilities"]["inspection"] == "validated-package"
                 and report["id"] == package.stem and sha(package) == sha(STUDIO / "Packages" / name),
                 "PAL and USA package " + name)
-    wb.note("Verified all five sample projects against their checkouts and all five dual-region packages.")
+    wb.note("Verified all six sample projects against their checkouts and all six dual-region packages.")
     wb.smoke_ui(staged, "model-studio", "checks.txt")
     wb.test_levels(staged, cli)
     wb.test_workbench(staged, cli)
@@ -458,6 +489,7 @@ def main():
     checked(shutil.disk_usage(WORK).free > 7 * 1024**3, "available space on the assembly runner")
     unpack("studio", STUDIO, wb.STUDIO + "/", origin)
     unpack("portable", PORTABLE, wb.PORTABLE + "/", origin)
+    unpack("glsl", WORK / "glsl", "", origin)
     unpack("host", HOST, "", origin)
     validate_studio()
     add_examples()

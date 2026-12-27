@@ -60,6 +60,7 @@ internal static class StudioMaintenanceChecks
         "SlySdk.exe", "SlySdk.dll", "SlyForge.Cli.exe", "SlyForge.Project.ico", "Blender/blender.exe",
         "GuestRuntime/Sly3-Release.exe", "WorldEditor/Sly3-Release.exe",
         "Samples/changed.slyn", "Samples/clean.slyn", "Packages/starter.sly3mod",
+        "Samples/canal-coupe/Canal Coupe.slyn",
         "Samples/canal-coupe/README.md", "Samples/canal-taxi/README.md", "Samples/jetpack/README.md"
     };
 
@@ -299,6 +300,8 @@ internal static class StudioMaintenanceChecks
         Put(root, Tx.Uninstaller, "R2 uninstaller");
         Put(root, "Toolchain/llvm-mingw/bin/old.exe", "retired compiler");
         Put(root, "Samples/Local/test.slyn", "my legacy work");
+        Put(root, "Samples/canal-coupe/PAL/Canal Coupe.slyn", "my PAL car");
+        Put(root, "Samples/canal-coupe/USA/Canal Coupe.slyn", "my USA car");
         Put(root, "Samples/changed.slyn", "legacy sample");
         Put(root, "Samples/canal-coupe/README.md", "edited R2 guide");
         Put(root, "Samples/Local/README.md", "private guide");
@@ -362,11 +365,20 @@ internal static class StudioMaintenanceChecks
                Read(root, "Samples/changed.slyn") == "legacy sample" && Tx.Digest(shell.Start) == menu &&
                shell.Read(Shell.Apps, "QuietUninstallString") == "" && shell.Read(Shell.Ext, "") == Shell.ProgId,
                "migrate R2 and later DLL, keep projects, retire old toolchain");
+        const string car = "Samples/canal-coupe/Canal Coupe.slyn";
+        Assert(Read(root, car) == "second-" + car &&
+               Read(root, "Samples/canal-coupe/PAL/Canal Coupe.slyn") == "my PAL car" &&
+               Read(root, "Samples/canal-coupe/USA/Canal Coupe.slyn") == "my USA car",
+               "add a universal project alongside edited PAL and USA copies");
         Assert(Read(root, "Samples/canal-coupe/README.md") == "edited R2 guide" &&
                Read(root, "Samples/Local/README.md") == "private guide" &&
                Read(root, "Samples/jetpack/README.md") == "second-Samples/jetpack/README.md",
                "upgrade keeps edited and private guides and adds the new guide when absent");
         Plan().Remove();
+        Assert(!File.Exists(Tx.Under(root, car)) &&
+               Read(root, "Samples/canal-coupe/PAL/Canal Coupe.slyn") == "my PAL car" &&
+               Read(root, "Samples/canal-coupe/USA/Canal Coupe.slyn") == "my USA car",
+               "uninstall only the pristine universal project");
         Assert(Read(root, "Samples/canal-coupe/README.md") == "edited R2 guide" &&
                Read(root, "Samples/Local/README.md") == "private guide" &&
                !File.Exists(Tx.Under(root, "Samples/jetpack/README.md")), "uninstall preserves edited guides");
