@@ -80,6 +80,7 @@ public partial class MainWindow
         var runtime = File.Exists(game?.RuntimePath);
         var atmosphere = SafeHouseNativeWorldProject.HasAtmosphere(archive);
         var activeAtmosphere = game != null && SafeHouseNativeWorldProject.HasAtmosphere(archive, game);
+        var sharedAtmosphere = false;
         var matchingEdition = game is not null && archive.Regions.Contains(game.Region, StringComparer.OrdinalIgnoreCase);
         var dirtyWorld = nativeWorldSession is { Ready: true, RuntimeDirty: true };
         var savedWorld = SafeHouseNativeWorldProject.HasSaved(archive);
@@ -124,8 +125,10 @@ public partial class MainWindow
             }
             if (activeAtmosphere)
             {
+                sharedAtmosphere = SharedEnvironmentExport(archive, game!, splice.Length != 0);
                 var environments = game!.Worlds.Count(world => SafeHouseNativeWorldProject.HasAtmosphere(archive, game, world));
-                payload.Add(T($"Levelomgeving ({environments})", $"Level environment ({environments})"));
+                var scope = sharedAtmosphere ? "PAL / USA" : T($"alleen {EditionLabel(game!)}", $"{EditionLabel(game!)} only");
+                payload.Add(T($"Levelomgeving ({environments}) · {scope}", $"Level environment ({environments}) · {scope}"));
             }
             if (worldDrafts.Length > 0 || savedWorlds.Length > 0 || pendingWorld)
             {
@@ -197,7 +200,8 @@ public partial class MainWindow
         var package = lua || native || textureMappings.Count > 0;
         var regional = dirtyWorld || savedWorld || atmosphere || worldEdits.Count > 0 || stockGadgets ||
             player || packagedSplice.Count > 0 || (native && textureMappings.Count > 0);
-        var targetRegion = regional && matchingEdition ? GameLabel(game!) : $"Sly 3 {regions}";
+        var targetRegion = sharedAtmosphere ? "Sly 3 PAL / USA" :
+            regional && matchingEdition ? GameLabel(game!) : $"Sly 3 {regions}";
         var target = $".{(package ? "sly3mod" : "slyn")} · {targetRegion}";
         if (game is not null && (runtime || activeAtmosphere && File.Exists(PlaytestInstallation(game, false).RuntimePath))
             && (!package || matchingEdition))

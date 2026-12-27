@@ -243,7 +243,7 @@ bool CollectWaterAnchor(ALO* water, bool all, const std::vector<ALO*>& surfaces,
     if (all) e.waterAreas=std::move(areas);
     e.water=true;
     e.waterFlow=glm::clamp(flow,glm::vec2(-5000.f),glm::vec2(5000.f));
-    if (message) *message=Fmt(EnvText("%zu watervlakken, %d zonder geometrie.","%zu water patches, %d without geometry."),
+    if (message) *message=Fmt(EnvText("Watervlakken geselecteerd: %zu. Zonder geometrie: %d.","Water patches selected: %zu. Missing geometry: %d."),
                all ? e.waterAreas.size() : size_t(1),skipped);
     return true;
 }
@@ -276,7 +276,7 @@ void CEditor::DrawEnvironment(int section, ALO* water)
         }
         if (e.water)
         {
-            if (!e.waterAreas.empty()) ImGui::TextWrapped(tr("Alle wateroppervlakken (%zu vlakken)","All water surfaces (%zu patches)"),e.waterAreas.size());
+            if (!e.waterAreas.empty()) ImGui::TextWrapped(tr("Geselecteerde watervlakken (%zu)","Selected water patches (%zu)"),e.waterAreas.size());
             else if (e.waterOid) ImGui::Text("%s #%d", tr("Watervlak","Surface"),e.waterOid);
             else ImGui::TextUnformatted(tr("Vrij watervlak","Standalone water patch"));
             if (ImGui::CollapsingHeader(tr("Kleur, golven en reflectie","Colour, waves and reflection")))

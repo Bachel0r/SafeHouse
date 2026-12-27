@@ -1,4 +1,8 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Game = SlySdk.Native.SafeHouseInstallations.Installation;
 using World = SlySdk.Native.SafeHouseInstallations.World;
 
@@ -13,6 +17,61 @@ internal static partial class SafeHouseNativeWorldProject
     private static string AtmosphereName(World world) => FormattableString.Invariant($"{world.Record}.json");
     internal static string AtmosphereKey(string region, World world) => AtmosphereRoot + region + "/" + AtmosphereName(world);
     private static string AtmosphereKey(Game game, World world) => AtmosphereKey(game.Region,world);
+
+    // The v1 overlay has one neutral files/levels/<record>/atmosphere.json.
+    // SHA-256 over sorted UTF-8 "record:code\n" for the playable records of
+    // SCES-53409 and SCUS-97464. No world binaries or object IDs are shared.
+    internal const string SharedWorldDigest = "C20B8C61C36825F223EF7704708336BF1CF78ABECC9E3D5499BFB3D6F5B88FC7";
+
+    private static bool KnownWorlds(Game game)
+    {
+        if (game.Region is not ("Europe" or "USA") || game.Worlds.Count is < 38 or > 40 ||
+            game.Worlds.Select(w => w.Record).Distinct().Count() != game.Worlds.Count ||
+            game.Worlds.Any(w => w.Record is < 0 or >= 40 || w.Record == 0 && w.Code != "dvd_menu" ||
+                w.Record == 1 && w.Code != "sampler_menu" || string.IsNullOrEmpty(w.Code) || w.Code.Length > 64 ||
+                w.Code.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_'))) return false;
+        var rows = game.Worlds.Where(w => w.Record >= 2).OrderBy(w => w.Record)
+            .Select(w => FormattableString.Invariant($"{w.Record}:{w.Code}\n"));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(rows)))) == SharedWorldDigest;
+    }
+
+    // Only call on a validated v1 profile. A manual water plane is unbound.
+    // Detected basins and references to extracted objects belong to one disc.
+    internal static bool IndependentAtmosphere(int record, byte[] bytes)
+    {
+        if (record is < 2 or >= 40) return false;
+        using var document = JsonDocument.Parse(bytes);
+        var profile = document.RootElement;
+        return (!profile.TryGetProperty("waterOid", out var oid) || oid.GetInt32() == 0) &&
+            (!profile.TryGetProperty("waterGroup", out var group) || group.GetInt32() == -1) &&
+            (!profile.TryGetProperty("waterAreas", out var areas) || areas.GetArrayLength() == 0);
+    }
+
+    internal static bool CanShareAtmosphere(Game game, JsonObject manifest,
+        IReadOnlyDictionary<string, byte[]>? files, IReadOnlyList<Game>? installed = null)
+    {
+        if (files == null || manifest["regions"] is not JsonArray { Count: 2 } regions ||
+            !regions.Select(r => r?.ToString()).Order(StringComparer.Ordinal).SequenceEqual(["Europe", "USA"]) ||
+            !KnownWorlds(game) || installed?.Any(g => !KnownWorlds(g)) == true ||
+            files.Keys.Any(k => k.StartsWith(Root, StringComparison.OrdinalIgnoreCase) ||
+                k.StartsWith(PrefabRoot, StringComparison.OrdinalIgnoreCase))) return false;
+
+        // A second authored set must match the first in full. Never drop or
+        // overwrite another edition's profile to make the package portable.
+        var other = game.Region == "Europe" ? "USA" : "Europe";
+        int active = 0, paired = 0;
+        foreach (var world in game.Worlds)
+        {
+            if (!files.TryGetValue(AtmosphereKey(game, world), out var bytes)) continue;
+            if (!IndependentAtmosphere(world.Record, CheckAtmosphere(game, world, bytes))) return false;
+            active++;
+            if (!files.TryGetValue(AtmosphereKey(other, world), out var counterpart)) continue;
+            if (!bytes.AsSpan().SequenceEqual(counterpart)) return false;
+            paired++;
+        }
+        return active > 0 && (paired == 0 || paired == active) &&
+            active + paired == files.Keys.Count(k => k.StartsWith(AtmosphereRoot, StringComparison.OrdinalIgnoreCase));
+    }
 
     internal static void RemoveAtmosphere(ProjectArchive archive, Game game, World world)
     {

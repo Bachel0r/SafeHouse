@@ -1716,7 +1716,9 @@ void CEditor::DrawStatusBar()
         const auto selection = Fmt("%zu %s", m_asel.size(), T("selected"));
         const float selWidth = ImGui::CalcTextSize(selection.c_str()).x;
         const float msgWidth = ImGui::CalcTextSize(message.c_str()).x;
-        if (selection != message && right - left > selWidth + 110.f)
+        // A zero selection is less useful than a complete instruction.
+        if (selection != message && right - left > selWidth + 110.f &&
+            (!m_asel.empty() || msgWidth + selWidth + 24.f <= right - left))
         {
             right -= selWidth;
             draw->AddText({right,y}, st::u32(m_asel.empty() ? st::forge::muted : st::forge::accent), selection.c_str());
@@ -1733,7 +1735,22 @@ void CEditor::DrawStatusBar()
             right -= 24.f;
         }
         const float available = right-left;
-        if (msgWidth > available)
+        // Keep complete shortcuts on narrow viewports. Hover still shows the
+        // full line. A single long diagnostic keeps the usual UTF-8 ellipsis.
+        if (msgWidth > available && message.find("  ·  ") != std::string::npos)
+        {
+            const auto nl = EditorLanguage() == "nl";
+            if (message.find(nl ? "Wiel zoomt  ·  " : "Wheel to zoom  ·  ") == 0)
+                message = nl ? "Wiel zoomt  ·  Rechts slepen  ·  Alt + wiel voor lagen  ·  N inventaris"
+                             : "Wheel zoom  ·  Right-drag to pan  ·  Alt + wheel for layers  ·  N inventory";
+            while (ImGui::CalcTextSize(message.c_str()).x > available)
+            {
+                const auto end = message.rfind("  ·  ");
+                if (end == std::string::npos) break;
+                message.resize(end);
+            }
+        }
+        if (ImGui::CalcTextSize(message.c_str()).x > available)
         {
             const char* stop = nullptr;
             ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(),std::max(0.f,available-ImGui::CalcTextSize("…").x),

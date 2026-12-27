@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   assemble:
-    if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-astra-studio')
+    if: github.repository == 'Mr-Shakos/SafeHouse' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/slyforge-studio-update')
     runs-on: windows-2022
     timeout-minutes: 45
     env:

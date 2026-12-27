@@ -1,6 +1,6 @@
 # SlyForge Workbench on GitHub Actions
 
-Use **Actions → SlyForge Workbench → Run workflow** on the desired branch. Pushes to `feature/slyforge-astra-studio` and `main` trigger the workflow when a listed input changes. The workflow can read the repository. It has no publication credentials, signing key, game installation, local project directory or saved game. The two jobs run independently. Each successful job keeps its ZIP downloads for seven days. The job summary lists the source commit and SHA-256 values.
+Use **Actions → SlyForge Workbench → Run workflow** on the desired branch. Pushes to `feature/slyforge-studio-update` and `main` trigger the workflow when a listed input changes. The workflow can read the repository. It has no publication credentials, signing key, game installation, local project directory or saved game. The two jobs run independently. Each successful job keeps its ZIP downloads for seven days. The job summary lists the source commit and SHA-256 values.
 
 Workflow artifacts inherit repository visibility. Keep private projects, game extractions, recordings and test profiles out of the repository and out of artifact paths.
 

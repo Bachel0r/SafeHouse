@@ -11,19 +11,33 @@ Nederlands
    Ontbreekt het, dan vraagt de setup afzonderlijk of je het meegeleverde
    Microsoft-installatieprogramma wilt openen. Dit kan Windows wijzigen
    en om beheerdersrechten vragen. Kies Nee om af te breken.
-4. De nieuwe Studio komt in een eigen map onder je lokale programma's.
-   Je kunt een snelkoppeling in het startmenu laten maken. Een bestaande
-   versie wordt niet vervangen. De koppeling van .slyn blijft ongewijzigd.
-5. Kies Studio openen. Blender staat in Blender/blender.exe. Voor een
+4. Sluit Studio, Blender en alle testvensters. Kies Installeren of Bijwerken.
+   Een nieuwe installatie komt in %LOCALAPPDATA%\Programs\SlyForge Studio.
+   Bij een herkende versie gebruikt Setup de bestaande map. De vorige map
+   blijft als herstelkopie ernaast staan. Bewaar het pad dat Setup toont.
+5. Je kunt snelkoppelingen in het startmenu en op het bureaublad toevoegen.
+   Bestaande koppelingen blijven staan. Bij een omgeleid bureaublad of
+   startmenu laat Setup de koppelingen daar altijd ongemoeid. Windows kan
+   .slyn-projecten met Studio openen. Een andere standaardapp blijft behouden.
+6. Kies Studio openen. Blender staat in Blender\blender.exe. Voor een
    speeltest heb je je eigen correct uitgepakte speldata nodig.
 
-Verwijderen
+Bijwerken en verwijderen
 
-Sluit Studio en alle bijbehorende processen. Bewaar eerst je projecten,
-aangepaste voorbeelden en andere eigen bestanden buiten de programmamap.
-Verwijder alleen de snelkoppeling en de afzonderlijke map met de naam
-SlyForge Studio Preview en het juiste commitnummer. De Microsoft-runtime
-kan ook door andere programma's worden gebruikt. Laat deze staan.
+Controleer eerst of je een eigen reservekopie hebt van belangrijke projecten.
+Een losse oudere preview zonder installatiemarkering wordt niet overschreven.
+Bewaar die map buiten Programs voordat je de installatie herhaalt.
+Setup behoudt bewerkte voorbeelden en eigen bestanden. De oude compiler,
+runtime en vervangen programmabestanden blijven alleen in de herstelmap.
+
+Ga naar Windows-instellingen > Apps > Geïnstalleerde apps > SlyForge Studio.
+Kies Verwijderen en bevestig. Sluit de editor en bijbehorende tools vooraf.
+Je projecten, aangepaste voorbeelden en voorkeuren blijven staan. Gewijzigde
+programmaonderdelen vind je terug in een aparte map .sf-kept-* naast Studio.
+De herstelkopie en de gedeelde Microsoft-runtime blijven behouden. Setup kan
+een tijdelijke kopie van zichzelf achterlaten in de Windows-map voor
+tijdelijke bestanden. Een koppeling op een omgeleid bureaublad kun je na
+het verwijderen van Studio zelf wissen.
 
 English
 
@@ -34,17 +48,33 @@ English
 3. Setup checks for Microsoft .NET 9 Desktop x64. If it is missing, a separate
    prompt asks whether to open the included Microsoft installer. It may make
    system changes and request administrator privileges. Choose No to cancel.
-4. Studio goes into a separate per-user Programs folder. The Start menu
-   shortcut is optional. No existing version or .slyn association is changed.
-5. Choose Open Studio. The Blender application is under Blender/blender.exe.
-   Playing requires your own correctly extracted game data.
+4. Close Studio, Blender and all playtest windows. Choose Install or Update.
+   A new installation uses %LOCALAPPDATA%\Programs\SlyForge Studio.
+   Setup updates a recognized installation in its original folder. It
+   keeps the entire previous folder alongside it. Save the recovery path
+   displayed by Setup.
+5. Optionally add Start menu and desktop shortcuts. Existing shortcuts are
+   kept. Setup always leaves shortcuts in redirected desktop and Start menu
+   folders alone. Windows can open .slyn projects in Studio. If another
+   application is already the default, that choice stays in place.
+6. Choose Open Studio. Blender is under Blender\blender.exe. Playing requires
+   your own correctly extracted game data.
 
-Removal
+Updating and removing Studio
 
-Close Studio and its related processes. Save any personal work and modified
-samples outside the preview folder. Delete only the matching preview's
-Start menu shortcut and the separate SlyForge Studio Preview folder carrying
-the correct commit ID. Other apps may still need the Microsoft runtime.
+Back up important projects before updating. Setup leaves an older standalone
+preview without an installation marker untouched. Move that directory
+outside Programs before retrying. Edited samples and personal files are kept.
+The old toolchain, runtime and replaced program files stay in the recovery
+folder only.
+
+Close Studio and its tools. Go to Windows Settings > Apps > Installed apps >
+SlyForge Studio. Choose Uninstall and confirm. Your edited samples, projects
+and preferences stay in place. Modified program components move to a separate
+.sf-kept-* folder next to Studio. The recovery copy and shared .NET runtime
+are kept. A temporary copy of the removal tool may remain in the Windows
+temporary folder. You can remove a leftover shortcut on a redirected desktop
+yourself after uninstalling Studio.
 
 Sources and notices
 
