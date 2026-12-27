@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <DefineConstants>$(DefineConstants);SLYFORGE_DESKTOP_GLSL</DefineConstants>
     <AssemblyName>SlySdk</AssemblyName>
     <ApplicationIcon>../../src/media/slyforge-app.ico</ApplicationIcon>
     <Version>1.1.0</Version>
@@ -32,6 +33,7 @@
     <Resource Include="Splice.xshd" />
     <Resource Include="Json.xshd" />
     <Resource Include="Cpp.xshd" />
+    <Resource Include="Glsl.xshd" />
     <Resource Include="Markdown.xshd" />
     <EmbeddedResource Include="../../blender/slyforge_bridge.py" LogicalName="SlyForge.Modeling.Blender.py" />
     <EmbeddedResource Include="../../blender/AstraJetpack.glb" LogicalName="SlyForge.Modeling.Astra.glb" />

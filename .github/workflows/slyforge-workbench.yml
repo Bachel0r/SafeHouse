@@ -29,9 +29,14 @@ on:
       - tools/SlyForgeSDK/guest/tests/regions/**
       - tools/SlyForgeSDK/portable/**
       - tools/SlyForgeSDK/src/help/**
+      - tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/**
+      - downloads/slyforge-sdk/samples/sdk/*.md
+      - downloads/slyforge-sdk/samples/sdk/API-CATALOG.json
+      - downloads/slyforge-sdk/samples/sdk/Shader-preview.py
       - tools/SlyForgeSDK/src/media/**
       - tools/SlyForgeSDK/blender/**
       - downloads/slyforge-sdk/samples/astra-jetpack-pro/**
+      - downloads/slyforge-sdk/samples/shader-studio/**
       - downloads/slyforge-sdk/universal/**
       - tools/SlyForgeSDK/samples/gadgets/**
       - tools/SlyForgeSDK/samples/vehicles/CanalCoupe.model.json
@@ -81,6 +86,7 @@ jobs:
             /scripts/slyforge/
             /downloads/slyforge-sdk/universal/
             /downloads/slyforge-sdk/samples/astra-jetpack-pro/
+            /downloads/slyforge-sdk/samples/shader-studio/
             /tools/SlyForgeSDK/native/SlySdk.Native/Guest*.cs
             /tools/SlyForgeSDK/native/SlySdk.Native/ProjectArchive.cs
             /tools/SlyForgeSDK/native/SlySdk.Native/ProjectSession.cs
@@ -119,6 +125,11 @@ jobs:
             /tools/SlyForgeSDK/guest/cli/SlyForge.Cli.csproj
             /tools/SlyForgeSDK/guest/tests/regions/
             /tools/SlyForgeSDK/src/help/*.md
+            /tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/models/*.glb
+            /tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/textures/*.png
+            /downloads/slyforge-sdk/samples/sdk/*.md
+            /downloads/slyforge-sdk/samples/sdk/API-CATALOG.json
+            /downloads/slyforge-sdk/samples/sdk/Shader-preview.py
             /tools/SlyForgeSDK/src/media/harbor-night.png
             /tools/SlyForgeSDK/src/media/slyforge-logo.png
             /tools/SlyForgeSDK/src/media/slyforge-*.ico
@@ -127,6 +138,7 @@ jobs:
             /tools/SlyForgeSDK/blender/AstraJetpack.builder.json
             /downloads/slyforge-sdk/universal/
             /downloads/slyforge-sdk/samples/astra-jetpack-pro/
+            /downloads/slyforge-sdk/samples/shader-studio/
             /tools/SlyForgeSDK/samples/runtime/VeniceWatch.lua
             /tools/SlyForgeSDK/samples/gadgets/Survey-Jetpack.glb
             /tools/SlyForgeSDK/samples/gadgets/Survey-*.wav
@@ -181,6 +193,14 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ runner.temp }}/workbench/dist/SlyForge-Studio-win-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the checked GLSL example and its sources
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/workbench/dist/SlyForge-GLSL-${{ matrix.rid }}.zip
           archive: false
           if-no-files-found: error
           retention-days: 7

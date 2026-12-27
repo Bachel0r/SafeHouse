@@ -119,5 +119,35 @@ public partial class MainWindow
         Open(file);
         Require(project!.ReadText(GuestWorkspace.CppMain) == source && project.Entries.ContainsKey("src/dashboard.cpp"),
             "reopened source preserves both components and binding");
+        var shaderFile = Path.Combine(output, "glsl", "Studio Look.slyn");
+        Open(GuestWorkspace.CreateRecovered(GuestShaders.Starter("Studio Look", "SlyForge"), shaderFile));
+        OpenText(GuestShaders.Fragment);
+        foreach (var language in new[] { "nl", "en" })
+        {
+            Run("language-" + language);
+            Width = language == "nl" ? MinWidth : 1440;
+            Height = language == "nl" ? MinHeight : 900;
+            FontSize = language == "nl" ? 16 : 13;
+            OpenText(GuestShaders.Fragment);
+            await Shot("glsl-" + language);
+            Require(IsGuestProject && GuestShaders.Stages.All(path => VisibleScriptFiles().Contains(path))
+                && CodeEditor.SyntaxHighlighting == glslHighlighting && !CodeEditor.IsReadOnly
+                && CodeEditor.Text.Contains("sfShade") && CodeEditor.ActualHeight > 60, "GLSL source editor " + language);
+            foreach (var button in new[] { CheckShaderButton, ShaderExamplesButton, ShaderHelpButton })
+                Fits(button, ShaderBar, "GLSL " + button.Content);
+        }
+        var builtShader = await GuestBuild.Build(guestWorkspace!, project!.Snapshot(), CancellationToken.None, _ => {});
+        Require(builtShader.RequiresLibrary && builtShader.BuiltInfo?.Id == GuestShaders.Id
+            && GuestLibrary.Inspect(builtShader.Package).Permissions.Contains("world.read")
+            && File.ReadAllBytes(builtShader.Wasm).AsSpan().IndexOf("slyforge.shaders.1"u8) >= 0,
+            "GLSL travels in the approved module");
+        ReportShaderError("common.glsl:2: example diagnostic");
+        Require(sourcePath == GuestShaders.Common && CodeEditor.TextArea.Caret.Line == 2, "GLSL diagnostic selects its source line");
+        // A missing model used to go unnoticed on upgrades because the previous
+        // install left its copy in Assets. Exercise the clean template itself.
+        StartProject("Harbor Workshop", "SlyForge", true);
+        Require(scene.Count == 7 && scene.Select(item => item.Asset).Distinct().Count() == 6 &&
+                scene.All(item => project!.Entries.ContainsKey(item.Asset)),
+            "Harbor Workshop loads all seven placements from six packaged GLB models");
     }
 }

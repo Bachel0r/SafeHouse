@@ -43,6 +43,7 @@ internal sealed partial class GuestWorkspace
         (path.EndsWith(".h", StringComparison.Ordinal) && EntrySource(names) == CMain);
 
     internal static bool Source(string name) =>
+        GuestShaders.Source(name) ||
         Regex.IsMatch(name, @"\A(?:src/[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:cpp|c)|include/[A-Za-z0-9_][A-Za-z0-9_.-]*\.h(?:pp)?)\z");
     private static bool Editable(string name) => name == Manifest || Source(name);
     private string[] assets=[];
@@ -202,7 +203,8 @@ internal sealed partial class GuestWorkspace
     {
         assets=GuestBehavior.Assets(GuestBehavior.Kind(project),project.Manifest["id"]!.ToString(),GuestBehavior.Extended(project));
         var files = Checkout(project);
-        ProjectSession.Read(project).Write(project, "scripts", MainSource(project));
+        ProjectSession.Read(project).Write(project, "scripts",
+            project.Entries.ContainsKey(GuestShaders.Fragment) ? GuestShaders.Fragment : MainSource(project));
         Directory.CreateDirectory(Root);
         if (Directory.EnumerateFileSystemEntries(Root).Any()) throw new IOException("Folder is no longer empty.");
         foreach (var folder in new[]{"assets","src","include"}) Directory.CreateDirectory(Safe(folder));

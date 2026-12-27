@@ -12,10 +12,12 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
+import stage_shaderc
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "slyforge"))
 import workbench as wb
-from bundle import BINARIES, checked, digest
+from bundle import BINARIES, authoring_files, checked, digest, verify_authoring_files
 
 WORK, TEMP = wb.WORK, wb.TEMP
 SHA = os.environ["GITHUB_SHA"]
@@ -143,13 +145,15 @@ def list_files(folder):
 
 def validate_studio():
     files = list_files(STUDIO)
+    authoring = authoring_files(wb.SDK)
+    verify_authoring_files(STUDIO, wb.SDK)
     checked(not (REQUIRED - files.keys()), "missing Studio files " + str(sorted(REQUIRED - files.keys())))
     for name in NATIVE | {"SlySdk.exe", "SlyForge.Cli.exe", "GuestSDK/sly-validate.exe"}:
         amd64(files[name])
     for name, expected in BINARIES.items():
         checked(digest(files["Toolchain/wasm32/bin/" + name]) == expected, "compiler " + name)
     for name, file in files.items():
-        if name in REQUIRED:
+        if name in REQUIRED or name in authoring:
             checked(file.stat().st_size, name)
             continue
         if re.fullmatch(r"(?:ICSharpCode\.AvalonEdit|MoonSharp\.Interpreter|CommunityToolkit\.[a-z.]+|"
@@ -239,6 +243,8 @@ def validate_host(run):
             all(re.fullmatch(r"[a-z0-9+_.-]+\.dll", d, re.I) for d in deps), "host dependency names")
     binaries = {"Sly3-Release.exe", "SlyForgeWorldEditor.dll", "safehouse.exe"}
     checked(not set(deps) & binaries, "unexpected host dependency")
+    checked(stage_shaderc.DLL in deps, "missing Vulkan shader compiler in playtest-dependencies.txt")
+    stage_shaderc.verify(folder)
     for name in binaries | set(deps):
         amd64(folder / name)
     regular = {"BUILD.txt", "portable.txt", "SHA256SUMS.txt", "bin/playtest-dependencies.txt"}
@@ -286,11 +292,14 @@ def publish_editor(deps):
         links["GuestRuntime/" + name] = "WorldEditor/" + name
     shutil.copyfile(editor / "licenses/WAMR/LICENSE", guest / "WAMR-LICENSE.txt")
     links["GuestRuntime/WAMR-LICENSE.txt"] = "WorldEditor/licenses/WAMR/LICENSE"
+    for file in sorted((editor / stage_shaderc.NOTICES).glob("*.txt")):
+        name = file.relative_to(editor).as_posix()
+        links["GuestRuntime/" + name] = "WorldEditor/" + name
     shutil.copytree(STUDIO / "Toolchain/wasm32", WORK / "wasm32")
     shutil.copyfile(STUDIO / "GuestSDK/sly-validate.exe", wb.VALIDATOR)
     (WORK / "global.json").write_text(json.dumps({"sdk": {"version": "9.0.321", "rollForward": "disable"}}))
     built = wb.publish("native/SlySdk.Native/SlySdk.Native.csproj", "bound-editor",
-                       "-p:IncludeSlyForgePlaytest=true", "-p:IncludeSlyForgeAuthoringSamples=false",
+                       "-p:IncludeSlyForgePlaytest=true", "-p:IncludeSlyForgeAuthoringSamples=true",
                        f"-p:WorldEditorDirectory={editor}", f"-p:GuestRuntimeDirectory={guest}",
                        f"-p:SafeHouseBridgePath={STUDIO / 'SlySafeHouseBridge.dll'}",
                        f"-p:SafeHouseSourceDirectory={wb.ROOT / 'Sly3-Release'}")
@@ -300,6 +309,7 @@ def publish_editor(deps):
         checked(original == current, f"Different WPF dependencies in {suffix}")
     for directory in ("WorldEditor", "GuestRuntime"):
         checked(sha(built / directory / "Sly3-Release.exe") == sha(editor / "Sly3-Release.exe"), directory)
+        checked(sha(built / directory / stage_shaderc.DLL) == sha(editor / stage_shaderc.DLL), directory)
     for name, path in list_files(built / "GuestSDK").items():
         checked(sha(path) == sha(STUDIO / "GuestSDK" / name), "different editor guest file " + name)
     shutil.copyfile(built / "SlySdk.dll", STUDIO / "SlySdk.dll")
@@ -314,7 +324,7 @@ def payload(links):
         records[target.lower()] = (hashcode, str(size), kind, member, target)
 
     files = list_files(STUDIO)
-    with zipfile.ZipFile(DATA / "Studio.zip", "x", compression=zipfile.ZIP_DEFLATED, compresslevel=5) as z:
+    with zipfile.ZipFile(DATA / "Studio.zip", "x", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name, file in sorted(files.items()):
             safe(name)
             z.write(file, name)
@@ -411,6 +421,7 @@ def smoke(folder):
     for name in ("WorldEditor", "GuestRuntime"):
         path = staged / name / "Sly3-Release.exe"
         checked(sha(path) == sha(HOST / "bin/Sly3-Release.exe"), name)
+        wb.run(sys.executable, "-I", HERE / "stage_shaderc.py", "check", path.parent, timeout=60)
     amd64(staged / "Blender/blender.exe")
     version = subprocess.check_output([staged / "Blender/blender.exe", "--version"], cwd=staged, timeout=60)
     checked(b"Blender 4.5.18" in version, "bundled Blender version")

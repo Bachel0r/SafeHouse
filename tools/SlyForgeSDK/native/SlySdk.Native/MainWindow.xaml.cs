@@ -47,6 +47,7 @@ public partial class MainWindow : Window
     private readonly IHighlightingDefinition splice;
     private readonly IHighlightingDefinition jsonHighlighting;
     private readonly IHighlightingDefinition cppHighlighting;
+    private readonly IHighlightingDefinition glslHighlighting;
     private readonly ViewportGizmo gizmo;
     private readonly UiLocalization localization;
     private Settings settings;
@@ -90,6 +91,7 @@ public partial class MainWindow : Window
         splice = LoadHighlighting("Splice.xshd");
         jsonHighlighting = LoadHighlighting("Json.xshd");
         cppHighlighting = LoadHighlighting("Cpp.xshd");
+        glslHighlighting = LoadHighlighting("Glsl.xshd");
         settings = LoadSettings();
         if (IsSmokeTest())
         {
@@ -168,7 +170,7 @@ public partial class MainWindow : Window
         CodeEditor.TextArea.TextView.CurrentLineBorder = null;
         _ = new ScriptCompletion(CodeEditor, () => sourcePath is { } path && !IsLuaSource(path),
             () => settings.Language == "en", () => sourcePath == SafeHouseLuaMods.ProjectSource,
-            () => !IsSpliceDocument && sourcePath is { } path && !IsNativeSource(path) && !IsCheckoutSource(path) && !IsRuntimeReference(path) && !SdkHeaders.Is(path),
+            () => !IsSpliceDocument && sourcePath is { } path && !GuestShaders.Source(path) && !IsNativeSource(path) && !IsCheckoutSource(path) && !IsRuntimeReference(path) && !SdkHeaders.Is(path),
             luaSources: () => project is { } archive
                 ? ProjectScriptPaths().Where(IsLuaSource).Select(path => (path, archive.ReadText(path))) : [],
             currentPath: () => sourcePath,
@@ -1799,24 +1801,26 @@ public partial class MainWindow : Window
         var nativeSplice = file is not null && SafeHouseSpliceScripts.IsSource(file);
         var checkout = IsCheckoutSource(file);
         var nativeCpp = file is not null && (checkout || reference || IsNativeSource(file));
+        var glsl = GuestShaders.Source(file);
         var gadgetJson = file is not null && SafeHouseGadgetDefinitions.IsSource(file);
         GadgetSourceSettings.Visibility = !docs && gadgetJson ? Visibility.Visible : Visibility.Collapsed;
         OpenModValuesButton.Visibility = !docs && file is not null && ModValueForm.IsTarget(file) ? Visibility.Visible : Visibility.Collapsed;
         OpenModValuesButton.Content = T("Waardenformulier…", "Values form…");
         OpenModValuesButton.ToolTip = T("Bewerk de velden via het formulier van dit project.", "Edit the fields using this project’s form.");
         ImportScriptButton.Visibility = NewSourceButton.Visibility = docs || checkout || reference ? Visibility.Collapsed : Visibility.Visible;
-        InsertButton.Visibility = file is null || nativeSplice || nativeCpp || gadgetJson || file == GuestWorkspace.Manifest ? Visibility.Collapsed : Visibility.Visible;
+        InsertButton.Visibility = file is null || glsl || nativeSplice || nativeCpp || gadgetJson || file == GuestWorkspace.Manifest ? Visibility.Collapsed : Visibility.Visible;
         CodeSourceLanguage.Text = docs ? "Markdown" : file is null ? "" : nativeSplice ? "Splice · Sly 3"
-            : SdkHeaders.Is(file) ? T("C++ · SDK · alleen-lezen", "C++ · SDK · read-only")
+            : glsl ? "GLSL · Shader Studio" : SdkHeaders.Is(file) ? T("C++ · SDK · alleen-lezen", "C++ · SDK · read-only")
             : checkout ? T("C++ · SafeHouse-checkout", "C++ · SafeHouse checkout") : nativeCpp ? T("C++ · Projectbron", "C++ · Project source")
             : gadgetJson ? "JSON · SafeHouse Jetpack"
             : file == SafeHouseLuaMods.ProjectSource ? "Lua · SafeHouse API 1" : IsLuaSource(file) ? "Lua 5.2" : "JSON";
-        CodeEditor.SyntaxHighlighting = file is null ? null : nativeSplice ? splice : nativeCpp
+        CodeEditor.SyntaxHighlighting = file is null ? null : glsl ? glslHighlighting : nativeSplice ? splice : nativeCpp
             ? cppHighlighting : IsLuaSource(file) ? lua : jsonHighlighting;
         if (!docs)
             ScriptTabItems.ItemsSource = (file is null ? VisibleScriptFiles() : VisibleScriptFiles().Append(file).Distinct(StringComparer.Ordinal))
                 .Select(path => new SourceTab(Path.GetFileName(path), path, file == path)).ToArray();
         SetCodeDocument(document, "");
+        ShowShaderBar(!docs && glsl);
         SetSourceSearchMode();
         UpdateSourceTools();
         CopyButton.Visibility = docs && firstHandbookExample is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -1842,6 +1846,7 @@ public partial class MainWindow : Window
             return;
         }
         ApplySourceEdit(sourcePath, CodeEditor.Document);
+        if (GuestShaders.Source(sourcePath)) ClearShaderStatus();
     }
 
     private static IHighlightingDefinition LoadHighlighting(string name)

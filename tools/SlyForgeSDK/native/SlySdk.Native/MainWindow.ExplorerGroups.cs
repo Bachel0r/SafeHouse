@@ -237,7 +237,7 @@ public partial class MainWindow
 
     private void AddGuestExplorerFiles(TreeViewItem code,TreeViewItem config,string[] paths)
     {
-        string? entry = GuestWorkspace.EntrySource(paths);
+        string? entry = paths.Contains(GuestShaders.Fragment) ? GuestShaders.Fragment : GuestWorkspace.EntrySource(paths);
         var files = paths.Where(GuestWorkspace.Source).OrderBy(p=>p!=entry)
             .ThenBy(p=>!p.StartsWith("src/",StringComparison.Ordinal)).ThenBy(p=>p,StringComparer.OrdinalIgnoreCase).ToArray();
         ExplorerGroupHeader(code, files.Length.ToString());

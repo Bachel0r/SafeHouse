@@ -54,6 +54,11 @@ jobs:
             /tools/SlyForgeSDK/guest/starter/
             /tools/SlyForgeSDK/guest/samples/
             /tools/SlyForgeSDK/src/help/*.md
+            /tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/models/*.glb
+            /tools/SlyForgeSDK/docs/SlyForge-Design-Kit/assets/textures/*.png
+            /downloads/slyforge-sdk/samples/sdk/*.md
+            /downloads/slyforge-sdk/samples/sdk/API-CATALOG.json
+            /downloads/slyforge-sdk/samples/sdk/Shader-preview.py
             /tools/SlyForgeSDK/src/media/harbor-night.png
             /tools/SlyForgeSDK/src/media/slyforge-logo.png
             /tools/SlyForgeSDK/src/media/slyforge-*.ico

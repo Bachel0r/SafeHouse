@@ -111,12 +111,43 @@ def bundled_runtime(files, app, nuget, rid):
     checked("System.Private.CoreLib.dll" in files, "bundled runtime")
 
 
+def authoring_files(sdk):
+    """Files read directly by the Harbor template and offline editor documentation."""
+    assets = sdk / "docs/SlyForge-Design-Kit/assets"
+    models = ("stone-parapet", "wooden-crate", "wooden-barrel", "street-lantern", "hanging-banner", "vault-door")
+    textures = ("dark-wood", "purple-fabric", "purple-roof", "stone-brick")
+    files = {"Assets/Models/" + name + ".glb": assets / "models" / (name + ".glb") for name in models}
+    for name in textures:
+        for layer in ("albedo", "normal"):
+            png = f"{name}-{layer}.png"
+            files["Assets/Textures/" + png] = assets / "textures" / png
+    guides = sdk.parents[1] / "downloads/slyforge-sdk/samples/sdk"
+    for path in [*sorted(guides.glob("*.md")), guides / "API-CATALOG.json", guides / "Shader-preview.py"]:
+        files["Samples/sdk/" + path.name] = path
+    checked("Samples/sdk/Levels.md" in files and "Samples/sdk/Headers.md" in files, "incomplete SDK guides")
+    for name, source in files.items():
+        checked(source.is_file() and not source.is_symlink() and source.stat().st_size, "missing " + name)
+        if source.suffix == ".glb":
+            data = source.read_bytes()
+            checked(data[:8] == b"glTF\x02\0\0\0" and int.from_bytes(data[8:12], "little") == len(data), name)
+        if source.suffix == ".png":
+            data = source.read_bytes()
+            checked(data[:8] == b"\x89PNG\r\n\x1a\n" and data[16:24] == (512).to_bytes(4, "big") * 2, name)
+    return files
+
+
+def verify_authoring_files(studio, sdk):
+    for target, path in authoring_files(sdk).items():
+        checked(digest(studio / target) == digest(path), "installed authoring asset " + target)
+
+
 def stage(app, sdk, nuget, validator, rid, desktop):
     windows = rid == "win-x64"
     product = "SlySdk" if desktop else "SlyForge.Portable"
     files = {product + ext: app / (product + ext)
              for ext in (".exe" if windows else "", ".dll", ".deps.json", ".runtimeconfig.json")}
     if desktop:
+        files.update(authoring_files(sdk))
         managed_dependencies(files, app, nuget)
         files["SlyForge.Project.ico"] = app / "SlyForge.Project.ico"
         files["licenses/Survey-Jetpack.md"] = sdk / "samples/gadgets/README.md"

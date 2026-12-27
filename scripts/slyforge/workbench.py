@@ -6,7 +6,7 @@ import subprocess
 import sys
 import zipfile
 
-from bundle import archive, checked, digest, get_wasi, restore, stage
+from bundle import archive, checked, digest, get_wasi, restore, stage, verify_authoring_files
 
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
@@ -70,7 +70,7 @@ def build():
                   "-p:EnableDefaultCompileItems=false")
     publish("guest/tests/regions/Regions.csproj", "regions")
     studio = publish("native/SlySdk.Native/SlySdk.Native.csproj", "studio",
-                     "-p:IncludeSlyForgePlaytest=false", "-p:IncludeSlyForgeAuthoringSamples=false",
+                     "-p:IncludeSlyForgePlaytest=false", "-p:IncludeSlyForgeAuthoringSamples=true",
                      f"-p:SafeHouseSourceDirectory={ROOT / 'Sly3-Release'}")
     files = stage(studio, SDK, NUGET, VALIDATOR, RID, desktop=True)
     files["SlyMotionReader.exe"] = TEMP / "SlyMotionReader.exe"
@@ -119,6 +119,7 @@ def test_levels(studio, cli):
 
 
 def test_workbench(studio, cli):
+    verify_authoring_files(studio, SDK)
     ui = smoke_ui(studio, "workbench-v1", "checks.txt")
     package, = (ui / "release").rglob("*.sly3mod")
     doc = run(cli, "inspect", package, "--region", "both", capture=True)
@@ -148,10 +149,37 @@ def test_examples(cli):
     checked(len(expected_ids) == 5, "Duplicate starter IDs")
 
 
+def test_glsl(cli):
+    example = SAMPLES.parent / "samples/shader-studio"
+    project = example / "Studio Look.slyn"
+    target = WORK / "shader-engine.sly3mod"
+    result = run(cli, "build", project, "--snapshot", "--region", "both", "-o", target, capture=True)
+    checked(result["id"] == "shader-engine" and result["regions"] == ["Europe", "USA"], "GLSL editions")
+    report = run(cli, "inspect", target, "--region", "both", capture=True)
+    checked("world.read" in report["permissions"] and not report["runtimeTested"], "GLSL permissions")
+    with zipfile.ZipFile(project) as workspace, zipfile.ZipFile(target) as mod:
+        wasm = mod.read("binaries/main.wasm")
+        marker = b"slyforge.shaders.1"
+        checked(wasm.count(marker) == 1, "Expected one approved shader section")
+        effects = json.loads(wasm.split(marker)[1])
+        files = ("screen.vert", "common.glsl", "post.frag")
+        expected = {key: workspace.read("src/" + key).decode("utf-8") for key in files}
+        checked(effects == {"studio-look": expected}, "GLSL source changed during packaging")
+        with zipfile.ZipFile(WORK / "dist" / f"SlyForge-GLSL-{RID}.zip", "w", zipfile.ZIP_DEFLATED) as bundle:
+            for name in sorted(set(workspace.namelist()) - {"mod.json"}):
+                source = workspace.read(name)
+                checked((example / name).read_bytes().replace(b"\r\n", b"\n") == source, name)
+                bundle.writestr("source/" + name, source)
+            bundle.write(project, project.name)
+            bundle.write(target, target.name)
+    note("GLSL sources, approval metadata and dual-region .sly3mod verified.")
+
+
 def test():
     checked(__debug__, "Python assertions must be enabled")
     cli = restore(WORK, PORTABLE) / ("SlyForge.Portable" + EXE)
     test_examples(cli)
+    test_glsl(cli)
     for name in ("compatibility", "environments", "portable"):
         run(sys.executable, "-B", SDK / f"portable/test_{name}.py", cli, timeout=900)
         note(f"Portable {name} passed on {RID}.")
