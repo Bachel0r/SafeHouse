@@ -138,7 +138,16 @@ void resourcePackages(const World& world) {
     rejected([&]{res::apply(root,v1,cancel);},"resource cancelled");
     check(!fs::exists(live) && !fs::exists(shader),"cancelled install left files visible");
 
+    const auto lost=res::zip::stagingDirectory(res::store(root));
+    const auto partial=lost/"new";
+    write(lost/".receiving",v1.info.identity);
+    write(partial/texture.lexically_relative(root),pngBytes);
+    write(partial/script.lexically_relative(root),"private change");
+    write(partial/"personal.slyn","my project");
     run(v1);
+    check(!fs::exists(partial/texture.lexically_relative(root)) &&
+          read(partial/script.lexically_relative(root))=="private change" &&
+          read(partial/"personal.slyn")=="my project","retry cleans only matching, interrupted file content");
     check(fs::exists(texture) && fs::exists(script) && !fs::exists(root/"Packages/brick"),"pack destinations");
     check(inspect().same && inspect("USA").same,"same version detected");
     slyforge::packs::Library effects;

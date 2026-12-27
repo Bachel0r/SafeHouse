@@ -271,6 +271,70 @@ inline void verifyCurrent(const fs::path& mods,const Info& info,Progress& progre
     verifyInstalled(root,info,progress);
 }
 
+// A power loss can interrupt extraction before there is a swap journal.
+// On an explicit retry of that exact package, reclaim only incoming files
+// whose bytes still match its reviewed index. Never remove an old installation,
+// a backup, a directory tree, or anything based on a recorded path alone.
+inline void reclaimIncoming(const fs::path& root,const Package& pack,Progress& progress) {
+    const auto& info=pack.info;
+    for (const auto& entry:fs::directory_iterator(store(root))) {
+        const auto stage=entry.path();
+        const auto name=portable(stage.filename());
+        if (!name.starts_with(".import-") || name.size()<=8 || name.size()>=64 ||
+            name.find_first_not_of("0123456789-",8)!=name.npos || !packs::plain(stage,true)) continue;
+        const auto flag=stage/".receiving";
+        const auto incoming=stage/"new";
+        if (!packs::plain(flag,false) || !packs::plain(incoming,true)) continue;
+        try {
+            if (receipt(flag,64)!=info.identity) continue;
+            config::safePath(incoming);
+            progress.files=0;
+            progress.fileCount=unsigned(pack.index.size());
+            progress.bytes=0;
+            progress.total=0;
+            progress.phase=Progress::Phase::Checking;
+            auto discard=[&](const fs::path& file,const std::string& expected) {
+                if (!packs::plain(file,false) || fs::hard_link_count(file)!=1 ||
+                    fs::file_size(file)>layerLimit) return;
+                config::safePath(file);
+                if (hashFile(file,[&]{return progress.cancel.load();})==expected) fs::remove(file);
+            };
+            for (const auto& [relative,hash]:pack.index) {
+                progress.check();
+                discard(incoming/relative,hash);
+                ++progress.files;
+            }
+            const auto payload=incoming/info.resources();
+            discard(payload/indexName,info.indexHash);
+            discard(payload/kManifestName,info.identity);
+            if (!info.preset.empty()) discard(incoming/info.shader()/".resource-owner",digest(info.identity));
+            auto empty=[](const fs::path& dir) {
+                if (packs::plain(dir,true)) {
+                    config::safePath(dir);
+                    if (fs::is_empty(dir)) fs::remove(dir);
+                }
+            };
+            empty(payload/"Textures");
+            empty(payload/"Materials");
+            empty(payload);
+            empty(incoming/"ResourcePacks");
+            if (!info.preset.empty()) empty(incoming/info.shader());
+            empty(incoming/"ShaderPacks");
+            empty(incoming);
+            for (const auto* key:{"old","discard"}) {
+                empty(stage/key/"ResourcePacks");
+                empty(stage/key/"ShaderPacks");
+                empty(stage/key);
+            }
+            fs::remove(flag);
+            empty(stage);
+        } catch (const std::exception&) {
+            // A locked file or foreign receipt cannot authorise cleanup.
+            progress.check();
+        }
+    }
+}
+
 inline void stageChoice(Json& plan,const fs::path& root,const fs::path& stage,
                         bool resources,const std::string& id,bool enable) {
     if (id.empty()) return;
@@ -330,7 +394,10 @@ inline void apply(const fs::path& mods,const Review& r,Progress& progress,bool t
         auto pack=inspect(contents);
         require(pack.info.identity==r.info.identity && contents.total+uint64_t(contents.entries.size())*4096==r.bytes,
                 "The package changed after review. Please import it again.");
+        progress.check();
+        reclaimIncoming(root,pack,progress);
         checkSpace(root,r.bytes);
+        config::writeAtomic(stage/".receiving",pack.info.identity);
         extract(contents,pack,needFolder(stage,"new"),progress);
     }
     // Nothing from the installed pack may be deleted on the strength of a
