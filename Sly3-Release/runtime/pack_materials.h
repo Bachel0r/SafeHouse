@@ -23,7 +23,7 @@ struct Surface : commands::materialApi::Surface {
     float heightScale{};
     float grain{}, phase{};
     bool layered{};
-    unsigned edgeMask{}; // bits 0/1 keep the ray inside the base tile on U/V
+    unsigned edgeMask{}; // bits 0/1 clamp U/V, bit 2 selects bounded contact shadows
 };
 struct MaterialSet {
     fs::path directory;
@@ -131,8 +131,9 @@ struct MaterialSet {
                 require(s.width==uint32_t(w)*4 && s.height==uint32_t(h)*4,
                         "Palette atlas must match the two 4x textures");
                 s.layered=true;
-                s.edgeMask=(axes.find('x')==axes.npos ? 1u : 0u) |
-                           (axes.find('y')==axes.npos ? 2u : 0u);
+                if (d.contains("tileAxes"))
+                    s.edgeMask=4u | (axes.find('x')==axes.npos ? 1u : 0u) |
+                                   (axes.find('y')==axes.npos ? 2u : 0u);
             }
             if(luma) {
                 s.width=w;

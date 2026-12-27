@@ -162,6 +162,20 @@ vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV) {
 }
 float SfReliefHorizon(vec2 uv,vec3 dir,vec2 depthUV,float depth) {
     if(depth<.02 || dir.z<.02 || max(depthUV.x,depthUV.y)<.00015) return 1.;
+    if (vSfParams.w<0.) {
+        // A lamp grazing a facade can be almost parallel to the tile. Limit
+        // its shadow taps to nearby relief, with fine steps near the contact.
+        // This leaves the actual eye ray and the legacy ground maps untouched.
+        vec2 ray=dir.xy*depthUV/max(.42,dir.z);
+        float shade=0.;
+        for(int i=1;i<=9;i++) {
+            float t=float(i)*.1;
+            float rise=depth*(.026+.95*t*t);
+            float blocker=depth-rise-SfReliefZ(uv+ray*rise);
+            shade=max(shade,smoothstep(.018+.025*t,.135+.21*t,blocker)*(1.-.73*t*t));
+        }
+        return 1.-.68*shade*smoothstep(.02,.35,dir.z);
+    }
     vec2 offset=dir.xy*depthUV/max(.12,dir.z);
     float cover=0.;
     for(int j=1;j<=9;j++) {
@@ -224,6 +238,11 @@ vec4 SfPairedSurface() {
     float visibility=SfReliefHorizon(coord,ls,depthUV,1.-normalHeight.a);
     float nl=max(dot(worldN,l),0.);
     float shade=clamp(visibility*orm.r*(.64+.79*nl),.12,1.45);
+    if (vSfParams.w<0.) {
+        // Occluding the key light does not remove all sky and bounce light.
+        float fill=.72+.074*max(0.,worldN.z);
+        shade=clamp(orm.r*(fill*mix(.58,1.,visibility)+.74*nl*visibility),.36,1.45);
+    }
     color*=mix(1.,shade,fade);
     if(!added && fade>.001){
         // Cook-Torrance / GGX highlights. The red channel is occlusion,
