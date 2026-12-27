@@ -1,6 +1,6 @@
 # Install Sly 3 mods
 
-Get SafeHouse from [this repository's releases](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
+Get [SafeHouse for Windows x64 with SlyForge support](../downloads/slyforge-sdk/README.md#downloads) or check the [upstream builds for other platforms](https://github.com/FridiNaTor1/SafeHouse/releases/latest). Open **SafeHouse** and install Sly 3 from your own disc image. On Windows the installed app and the portable build keep separate profiles. Use the same one each time to see your existing saves and mods.
 
 | Kind of mod | Runs on |
 | --- | --- |
@@ -15,11 +15,17 @@ Mr-Shakos publishes [SlyForge Studio and its sample mods](https://mr-shakos.gith
 
 On a fresh European or USA installation, a launcher with the sample enabled adds **Astra Jetpack Pro** to **Sly 3 → Mods** once. The sample starts **off**. Select it, review the permissions and choose whether to enable it. The PAL and USA campaigns use the same [Astra package and project](../downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md).
 
+| Review the requested permissions | Configure or remove the enabled mod |
+| :---: | :---: |
+| ![Permissions requested by Astra Jetpack Pro](../downloads/slyforge-sdk/media/sly3-permissions.png) | ![Astra Jetpack Pro in the SafeHouse launcher](../downloads/slyforge-sdk/media/sly3-mods.png) |
+
 1. Start Sly 3 as Sly and wait until you can move freely. Open the gadget menu with **Select**. Equip the Jetpack on a gadget button and close the menu.
 2. Jump, then hold the assigned button for thrust. With the full package, release to cool down and land to refill. If the engines overheat, let them cool before taking off again.
 3. To stop using the mod, disable it in **Mods**. To delete it, choose **Uninstall** or **Remove** and confirm. Removing it affects both regions. A restart will keep it removed.
 
 A previous Survey Jetpack installation or offer also counts as a choice. SafeHouse leaves it alone. To add Astra later, use **Restore Jetpack** or **Reinstall Jetpack** in the mod list. The restored sample starts off. If your build has no bundled sample, import the package on a compatible host.
+
+![Astra Jetpack Pro in flight over Venice in the PAL game](../downloads/slyforge-sdk/media/sly3-astra-flight.png)
 
 A launcher built with only native gadget support can include a simpler version of Astra. This version uses native flight and does not run the WebAssembly program. That option is specific to the bundled sample. A third-party mod that requires program code still needs the behavior runtime.
 

@@ -16,6 +16,12 @@ Open a sample, adjust a model or draw a patrol, then test in Sly 3 with **F5**. 
 4. If .NET 9 Desktop x64 is missing, Setup offers the included Microsoft installer. It may ask for administrator approval. Choose **Open Studio**, then **Settings → Language → English** or **Nederlands**.
 5. Link the extracted folder containing `extraction_manifest.json`. Choose **PAL** for SCES-53409 or **USA** for SCUS-97464. Playtests use a separate profile. You can change editing language without changing the disc.
 
+## Open your first project
+
+![The New project window offers different starting points, including an advanced template picker](media/sly3-new-project.png)
+
+Open an existing `.slyn` to change a sample. For a fresh project choose **New project** and select a goal. **Advanced…** opens the full template list. If you are writing C++, the [searchable SDK](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/) lists the header, permissions and examples for each documented API.
+
 ## Try Astra Jetpack Pro
 
 ![Astra Pro in Model Studio with selectable parts, the mounting controls and the boost timeline](media/studio-model-11.png)
@@ -31,19 +37,27 @@ On supported new SafeHouse installations, **Astra Jetpack Pro** is already in **
 
 ## Write a shader
 
-1. Select **New project → Code and HUD → Shader Studio · GLSL** or open `Samples/shader-studio/Studio Look.slyn`.
+![Editing post.frag with Check GLSL, Examples and Functions in the toolbar](media/sly3-shader-studio.png)
+
+1. Select **New project → Advanced… → Code and HUD → Shader Studio · GLSL** or open `Samples/shader-studio/Studio Look.slyn`.
 2. Change `radius` in `src/post.frag`. Choose **Check GLSL**. Follow a diagnostic to its file and line.
 3. Press **F5** to select the effect in the temporary playtest profile. In a regular game, enable the exported mod and select **Shaders → Studio Look**.
 
-[Try it in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [Functions and limits](samples/shader-studio/README.md)
+[Try it in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [Functions and limits](samples/shader-studio/README.md) · [Compare material relief and lighting in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/#materials)
 
 ## Start a level or change the light
 
 | Goal | In Studio |
 | --- | --- |
 | Make a small world | Choose **New world** and **Empty map** or **Water level**. Draw land, place a start point, then add a guard under **NPCs and routes**. Select the guard's dot and click on land to add patrol points. |
-| Work on an existing level | Choose **Edit level**, select the level and switch to **Top view**. Select a placement to see its properties. Press **F5** to launch a playtest from the editor, then stop to return to editing. |
+| Work on an existing level | Choose **New project → Existing level from above** or open **Levels**. Select a level and choose **Open top view**. Select a placement to see its properties. Press **F5** to playtest, then stop to return to editing. |
 | See the effect of water, sky, light and fog | Open **Water and lighting**. Change one setting, save the project and test the same area again. To compare two finished examples, extract [Venice Canal](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/Venice-Canal-1.0.0.zip) and open **Projects/Blue Hour.slyn** or **Projects/Afterglow.slyn**. Both target **04 · v_canal**, a separate level from the main Venice hub. |
+
+| Venice hub · `v_ext` | Venice Canal · `v_canal` |
+| :---: | :---: |
+| ![A guard selected on the original Venice geometry in top view](media/sly3-level-top.png) | ![Water and lighting with a game capture of the chosen level and its custom colours](media/sly3-lighting.png) |
+
+**Compare a change.** With your game connected, **Water and lighting** takes a picture of the selected level in SafeHouse. Choose **Original** and **My edits** to compare the same view. Use **Enlarge** to inspect details. For slower computers, clear **Auto** and choose **Refresh** when you finish adjusting settings. Select **Apply** and save the project to keep the change.
 
 Use one Venice look at a time. Both supplied packages serve Europe and USA. Matching sky, light, fog and free-standing water settings can share one package on supported levels. Water tied to specific objects, groups or basins can depend on the disc edition. Check the export target after adding those edits or changing just one edition.
 

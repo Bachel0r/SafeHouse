@@ -10,7 +10,7 @@ Write a full-screen colour effect for Sly 3. Studio Look runs on the rendered sc
 
 ## First edit
 
-1. Choose **New project → Code and HUD → Shader Studio · GLSL** in [Studio 1.1](../../Studio.md). You can also copy the entire `Samples/shader-studio` folder and open **Studio Look.slyn**.
+1. Choose **New project → Advanced… → Code and HUD → Shader Studio · GLSL** in [Studio 1.1](../../Studio.md). You can also copy the entire `Samples/shader-studio` folder and open **Studio Look.slyn**.
 2. Open [src/post.frag](src/post.frag). Try changing `pixel * 2.5` to `pixel * 5.0` for a wider glow. **Examples** also offers ink outlines, rippling glass and a pass-through effect.
 3. Choose **Check GLSL**. A diagnostic points to the file and line. **F5** selects Studio Look in an isolated playtest profile. Use your own PAL or USA game data.
 4. Save the project. Export **.sly3mod** and [import the package in SafeHouse](../../../../docs/SLY3-MODS.md). Review its permissions before enabling it. In game, select **Shaders → Studio Look**. Choose **Off** to return to the original image.
