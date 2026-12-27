@@ -267,15 +267,10 @@ void sly_mod_update(float dt) {
         }
 #endif
         break;
-    // Both contact types carry the target's current HP and separate tuning.
+    // Patrolling guards are deflected by the host's pushOnly contact policy.
+    // Never request a hit, even on older hosts or with edited damage factors.
     case GuardImpact:
-        if (in.flags & Parked) break;
-#ifdef SLY_VEHICLE_GUARD_CONTACT
-        // Ordinary patrol guards take a full hit above the configured speed.
-        // Pass a third argument in km/h to require a faster hit for a knockout.
-        if (vehicle::knockOutGuard(in, out)) break;
-#endif
-        [[fallthrough]];
+        break;
 #endif
     case Impact:
         if (in.health > 0 && in.impactKmh > in.thresholdKmh && in.damagePerKmh > 0) {
