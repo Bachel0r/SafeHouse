@@ -1880,15 +1880,13 @@ bool FBuildShadow2(const SCENEGLOBSET& sgs, size_t iglob, const GLOB& glob, cons
     // PC QoL "Long shadows" (display.h DISPLAY::fLongShadows, default on; NOT the original, render.md "Long shadows"):
     // the original ends every prism at the plane 400 past the caster along the axis (+0x13C), so a low light (the
     // title's window) cuts the shadow off at a straight edge on the floor (R39). Here a ray from the centre through a
-    // vertex that descends is lengthened, never shortened, until it reaches the horizontal plane kLongShadowDepth below
-    // the caster's lowest vertex (its feet: the floor it stands on), at most kLongShadowMaxExtra past the vertex. So the
-    // far end is under the floor the shadow falls on (out of view) instead of on it, and the extension cannot reach
-    // more than kLongShadowDepth below the caster (no shadows through floors onto the level below, no streaks across
-    // the level). Rays that do not descend (a light below the vertex) keep the original's length.
+    // vertex that descends is lengthened to just below the caster's lowest vertex or the
+    // takeoff floor during a jump. Otherwise the far cap rises with the feet and slices
+    // the shadow at the apex. Keep both the ray length limit and the original minimum.
     constexpr float kLongShadowDepth = 50.0f, kLongShadowMaxExtra = 2000.0f;
     static const bool s_fLongOff = [] { const char* sz = std::getenv("SLY2N_LONGSHADOWS"); return sz && sz[0] == '0'; }();
     const bool fLong = g_display.fLongShadows && !s_fLongOff;
-    const float zLongFloor = lo.z - kLongShadowDepth;
+    const float zLongFloor = std::min(lo.z, sgs.zJumpFloor) - kLongShadowDepth;
     auto project = [&](const glm::vec3& v) {
         const glm::vec3 dvc = v - sh.center;
         const float dv = glm::dot(dvc, dir);

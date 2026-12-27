@@ -233,6 +233,7 @@ void PlaceGlobsetEntry(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
                                                 glm::dot(glm::vec3(dmat[2]), glm::vec3(dmat[2]))}));
     }
     // the draw alphas (0x1F3C10: gFade, gFade; 0x1425B0: gFade x +0x10D4, gFade x +0x10D8)
+    sgs.zJumpFloor = 1e30f;
     sgs.gAlpha = sgs.gAlpha2 = palo->gFade;
     if (FIsLoDerivedFrom(palo, S3CID(0x34)))   // (PactorFromLo would make a missing actor: only an existing one)
         if (const ACTOR* pa = dynamic_cast<const ACTOR*>(PstepFromLo(palo)))
@@ -240,6 +241,15 @@ void PlaceGlobsetEntry(ALO* palo, SCENEGLOBSET& sgs, const PLACEDELTA& delta)
             sgs.gAlpha *= pa->g10D4;
             sgs.gAlpha2 *= pa->g10D8;
             sgs.gFlash = pa->dmg.gFlash;
+            // Keep the receiver at takeoff height while the feet rise. A moving or newly
+            // placed actor may have no recent contact. Never extend across a whole storey.
+            if (pa->jump.state >= 0 && !pa->pxpFloor && pa->posFloor.w > 0.0f &&
+                pa->tFloor > 0.0f && pa->tFloor <= g_clock.t && g_clock.t - pa->tFloor < 2.0f)
+            {
+                const float zFoot = matBounds[3].z + pa->vecBase.z;
+                if (pa->posFloor.z < zFoot)
+                    sgs.zJumpFloor = std::max(pa->posFloor.z, zFoot - 400.0f);
+            }
             static const char* s_szFlash = std::getenv("SLY2N_FLASHTEST");   // debugging: every actor's damage flash
             if (s_szFlash) sgs.gFlash = float(std::atof(s_szFlash));
             static const char* s_test = std::getenv("SLY2_FADETEST");   // debugging: every actor drawn at this alpha
