@@ -357,7 +357,7 @@ inline void cleanCommitted(const Transaction& t, Progress& progress) {
         if (owner.empty() || !occupied(dir)) return;
         if (occupied(dir/kManifestName)) {
             const auto info=describe(receipt(dir/kManifestName,metadataLimit));
-            require(info.id==id && info.identity==owner && info.preset==plan.at("preset"),changed);
+            require(info.id==id && info.identity==owner && info.preset==plan.at("preset").get<std::string>(),changed);
             if (occupied(dir/indexName)) {
                 const auto index=readIndex(info,receipt(dir/indexName,indexLimit));
                 if (!info.preset.empty() && occupied(base/info.fragment()))
