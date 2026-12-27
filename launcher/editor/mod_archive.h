@@ -7,6 +7,8 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string_view>
 
@@ -132,6 +134,15 @@ inline void open(Contents& contents, const fs::path& source) {
     contents.input.reset(std::fopen(source.c_str(), "rb"));
 #endif
     auto* reader = &contents.archive.reader;
+    // miniz reads the central directory before the entry count is available.
+    // Bound a hostile directory allocation independently of the payload size.
+    reader->m_pAlloc = [](void*, size_t n, size_t width) -> void* {
+        return width && n <= (64u << 20) / width ? std::malloc(n * width) : nullptr;
+    };
+    reader->m_pRealloc = [](void*, void* p, size_t n, size_t width) -> void* {
+        return width && n <= (64u << 20) / width ? std::realloc(p, n * width) : nullptr;
+    };
+    reader->m_pFree = [](void*, void* p) { std::free(p); };
     if (!contents.input || !mz_zip_reader_init_cfile(reader, contents.input.get(), 0, MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
         throw std::runtime_error("Cannot read the mod ZIP archive.");
 
@@ -191,7 +202,8 @@ inline void unpack(Contents& contents, const fs::path& folder, const std::string
 
 // An archive is published only after extracting all files to a private directory on the same filesystem.
 inline Manifest importArchive(const std::filesystem::path& source, const std::filesystem::path& modsDir,
-                              const std::string& game, const std::string& region, int filesFormat) {
+                              const std::string& game, const std::string& region, int filesFormat,
+                              const std::function<void(archive_detail::Contents&)>& reviewResources = {}) {
     namespace fs = std::filesystem;
     using namespace archive_detail;
     Contents contents;
@@ -200,6 +212,12 @@ inline Manifest importArchive(const std::filesystem::path& source, const std::fi
     std::string error;
     const auto json = nlohmann::json::parse(contents.manifest, nullptr, false);
     if (!json.is_object()) throw std::runtime_error("The archive's mod.json is invalid.");
+    if (json.contains("resource_pack")) {
+        // A resource pack has its own allowlist and confirmation. Never fall
+        // through to installing an overlay or approving a guest module.
+        if (game == "sly3" && reviewResources) reviewResources(contents);
+        throw std::runtime_error("This launcher cannot install this Sly 3 resource pack.");
+    }
     if (game == "sly3" && json.contains("format") && json["format"] == kFormat &&
         json.contains("format_version") && json["format_version"].is_number_integer() && json["format_version"] == 3 &&
         json.contains("game") && json["game"] == "sly3")

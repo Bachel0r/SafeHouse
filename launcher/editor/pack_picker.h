@@ -1,6 +1,7 @@
 #pragma once
 #include "../../platform/shader_packs.h"
 #include "../ui/shader_materials.h"
+#include "resource_dialog.h"
 
 namespace cane::ui {
 // The popup is independent of the scrolling package list. Selection is a draft
@@ -12,10 +13,30 @@ class PackPicker {
     std::string error;
     bool pending = false;
     bool ready = false;
+    std::map<std::string,packsui::Info> managed;
+    std::set<std::string> backups;
+    std::string shaderChoice;
+    bool shaderChanged = false;
     void refresh(bool reload) {
         try {
             lib.scan();
             if (reload) original=draft=lib.selection();
+            managed.clear();
+            backups.clear();
+            if (lib.resources) {
+                for (const auto& id:lib.ids) {
+                    if (!packsui::occupied(lib.folder()/id/mods::kManifestName)) continue;
+                    auto info=packsui::installed(lib.root,id);
+                    if (info) {
+                        managed.emplace(id,*info);
+                        if (packsui::installed(packsui::backup(lib.root,id),id)) backups.insert(id);
+                    }
+                }
+                slyforge::packs::Library effects;
+                effects.root=lib.root;
+                shaderChoice=effects.selection().id;
+                shaderChanged=false;
+            }
             error.clear();
             ready=true;
         } catch (const std::exception& e) { error=e.what(); }
@@ -40,7 +61,7 @@ public:
             refresh(true);
         } catch(const std::exception& e) { error=e.what(); }
     }
-    void draw() {
+    void draw(ResourceDialog& dialog, bool enabled) {
         using namespace slyforge::packs;
         const auto& lang=labels(l10n::current());
         std::string name=lib.resources?std::string(lang.resources)+"###resources":std::string(lang.shaders)+"###shaders";
@@ -50,7 +71,7 @@ public:
         auto work=ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(work->GetWorkCenter(),ImGuiCond_Always,{.5f,.5f});
         ImGui::SetNextWindowSize({std::min(px(570),work->WorkSize.x-px(24)),
-                                  std::min(px(lib.resources?395:720),work->WorkSize.y-px(40))});
+                                  std::min(px(lib.resources?(managed.empty()?395:584):720),work->WorkSize.y-px(40))});
         bool show=true;
         if(!ImGui::BeginPopupModal(popup,&show,ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize)) return;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{px(8),px(6)});
@@ -75,18 +96,24 @@ public:
         beginCard("##list",{0,px(166)},10,true);
         auto pick=[&](const std::string& id,const std::string& name){
             ImGui::PushID(id.empty()?"##disabled":id.c_str());
-            if(ImGui::Selectable(name.c_str(),id==draft.id,0,{0,px(24)})) draft.id=id;
+            if(ImGui::Selectable(name.c_str(),id==draft.id,0,{0,px(24)}) && draft.id!=id) {
+                draft.id=id;
+                shaderChanged=false;
+            }
             if (ImGui::IsItemFocused() && GImGui->NavJustMovedToId)
                 lastPack = lib.ids.empty() || id == lib.ids.back();
             ImGui::PopID();
         };
         pick("",lib.resources?lang.stock:lang.off);
         for(const auto& id:lib.ids) {
-            pick(id,title(id)+(lib.stock.count(id)?std::string{}:std::string("  ·  ")+lang.local));
+            const auto m=managed.find(id);
+            pick(id,m!=managed.end() ? m->second.name+"  ·  "+m->second.version :
+                title(id)+(lib.stock.count(id)?std::string{}:std::string("  ·  ")+lang.local));
             if(ImGui::IsItemHovered()) ImGui::SetTooltip("%s",id.c_str());
         }
         endCard();
         if (lastPack && !lib.resources) ImGui::SetScrollHereY(0.0f);
+        bool leave=false;
         if(!draft.id.empty() && std::find(lib.ids.begin(),lib.ids.end(),draft.id)==lib.ids.end())
             textWrapped(lang.missing,fonts().body,color::warning);
         if(!lib.resources) {
@@ -100,17 +127,49 @@ public:
             textWrapped(lang.scope,fonts().caption,color::text2);
             gap(6);
             if (materialRows(draft)) resetMaterials = true;
+        } else if (auto it=managed.find(draft.id);it!=managed.end()) {
+            const auto& info=it->second;
+            textWrapped(trf("%u textures · %u material maps",info.textures,info.materials).c_str(),fonts().body,color::text);
+            if (!info.preset.empty() && enabled && supportsPackShaders()) {
+                bool useShader=shaderChoice==info.preset;
+                if (toggleRow(tr("Use the included shader"),&useShader,title(info.preset).c_str())) {
+                    shaderChoice=useShader?info.preset:std::string{};
+                    shaderChanged=true;
+                }
+                caption(tr("Only enable shaders from a source you trust."),color::warning);
+            } else resourceDependency(info,enabled);
+            auto request=[&](packsui::Action action) {
+                try {
+                    dialog.open(packsui::reviewChange(lib.root,info.id,action),lib.root);
+                    leave=true;
+                } catch (const std::exception& e) { error=resourceError(e); }
+            };
+            const auto w=ImGui::GetContentRegionAvail().x;
+            if (backups.contains(info.id)) {
+                const auto label=tr("Restore previous version");
+                if (button(label,Tone::Secondary,{std::min(w,measure(fonts().body,label).x+px(70)),px(34)},Icon::Refresh))
+                    request(packsui::Action::Restore);
+                if (ImGui::GetItemRectMax().x+px(62)+measure(fonts().body,tr("Remove")).x<maxX) ImGui::SameLine();
+            }
+            if (button(tr("Remove"),Tone::Quiet,{0,px(34)},Icon::Trash)) request(packsui::Action::Remove);
         } else textWrapped(lang.example,fonts().caption,color::text2);
         ImGui::EndDisabled();
         ImGui::EndChild();
         const bool back = !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
             (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false));
-        if(button(tr("Cancel"),Tone::Quiet) || back) ImGui::CloseCurrentPopup();
+        if(button(tr("Cancel"),Tone::Quiet) || back || leave) ImGui::CloseCurrentPopup();
         ImGui::SameLine();
         ImGui::BeginDisabled(!ready || (!draft.id.empty() && std::find(lib.ids.begin(),lib.ids.end(),draft.id)==lib.ids.end()));
         if(button(tr("Save"),Tone::Primary)) {
             try {
                 savePackChanges(lib, original, draft, resetMaterials);
+                if (lib.resources && shaderChanged && enabled && supportsPackShaders()) {
+                    Library effects;
+                    effects.root=lib.root;
+                    auto choice=effects.selection();
+                    choice.id=shaderChoice;
+                    effects.save(choice);
+                }
                 ImGui::CloseCurrentPopup();
             } catch(const std::exception& e) { error=e.what(); }
         }

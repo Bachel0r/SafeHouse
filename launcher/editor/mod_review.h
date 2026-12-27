@@ -46,6 +46,7 @@ inline bool modAbilityCovers(const ModAbility& ability, std::string_view permiss
 
 class ModReviewDialog {
 public:
+    bool active() const { return bool(m_review); }
     void open(std::shared_ptr<modguest::Review> review) {
         m_review = std::move(review);
         m_pending = true;

@@ -1,0 +1,143 @@
+// Included beside the shared synthetic ZIP test helpers. No disc data.
+namespace res = cane::mods::resource;
+
+std::vector<Entry> makeResources(const std::string& version, bool effects=true) {
+    unsigned char pixels[4*4*4]{};
+    pixels[0]=static_cast<unsigned char>(version.at(0));
+    size_t len=0;
+    auto* data=tdefl_write_image_to_png_file_in_memory(pixels,4,4,4,&len);
+    if (!data) throw std::runtime_error("PNG fixture");
+    const std::string png(static_cast<char*>(data), len);
+    mz_free(data);
+    const auto f="ResourcePacks/brick/Textures/1x1_1234567890abcdef.png";
+    std::vector<Entry> files{{f,png}};
+    if (effects) {
+        files.push_back({"ResourcePacks/brick/Materials/rough.png",png});
+        files.push_back({"ResourcePacks/brick/Materials.json",
+            R"({"format":1,"materials":{"1x1_1234567890abcdef.png":{"atlas":"rough"}}})"});
+        files.push_back({"ShaderPacks/evening/post.frag","vec3 sfShade(vec3 rgb, vec2 uv){return rgb;}"});
+    }
+    std::string sums;
+    for (const auto& file:files) sums+=res::digest(file.data)+"  "+file.name+"\n";
+    nlohmann::json doc={{"format","safehouse-mod"},{"format_version",1},{"id","brick"},{"game","sly3"},
+                        {"regions",{"Europe","USA"}},{"version",version},
+                        {"resource_pack",{{"format",1},{"textures",1},{"materials",int(effects)},
+                         {"preset",effects?"evening":""},{"index_sha256",res::digest(sums)}}}};
+    files.push_back({"SHA256SUMS",sums});
+    files.push_back({"mod.json",doc.dump()});
+    return files;
+}
+
+void resourcePackages(const World& world) {
+    const auto folder=world.root/"resource-tests";
+    fs::create_directory(folder);
+    World w{folder,folder/"Mods",folder/"resources.sly3mod"};
+    const auto root=w.mods;
+    const auto live=root/"ResourcePacks/brick";
+    const auto shader=root/"ShaderPacks/evening";
+    const auto script=shader/"post.frag";
+    const auto texture=live/"Textures/1x1_1234567890abcdef.png";
+    const auto other=root/"Packages/my-mod/mod.json";
+    const auto project=folder/"Editor/my-project/project.json";
+    write(other,"other-mod");
+    write(project,"private");
+    write(folder/"save.dat","untouched");
+
+    auto inspect=[&](const std::string& region="Europe") {
+        res::zip::Contents c;
+        res::zip::open(c,w.archive);
+        return res::reviewInstall(c,w.archive,root,region);
+    };
+    auto rejected=[&](auto&& operation,const char* why) {
+        try { operation(); check(false,why); }
+        catch (const std::exception&) {}
+    };
+    auto run=[&](const res::Review& r) {
+        res::Progress progress;
+        res::apply(root,r,progress);
+    };
+    auto make=[&](const std::string& version,bool preset=true) {
+        write(w.archive,zipOf(makeResources(version,preset)));
+        return inspect();
+    };
+    const auto v1=make("1.0.0");
+    check(v1.info.identity==inspect("USA").info.identity && !fs::exists(live),"regional review has no install side effects");
+    rejected([&]{inspect("Japan");},"resource region");
+    check(!res::enoughSpace(4096,4097) && !res::enoughSpace(4096,4096) && res::enoughSpace(1ull<<32,3ull<<30),
+          "resource free space uses 64-bit arithmetic");
+    w.refused("no legacy resource import",zipOf(makeResources("1.0.0")));
+    for (const auto& path:{"files/overlay.txt","binaries/main.wasm","ShaderPacks/evening/common.glsl",
+                          "ResourcePacks/brick/Textures/../save.dat","resourcepacks/brick/materials.json"}) {
+        auto invalid=makeResources("1.0.0");
+        invalid.push_back({path,"no"});
+        w.refused("resource allowlist",zipOf(invalid),[&]{inspect();});
+    }
+    auto broken=makeResources("1.0.0");
+    broken[1].data[0]^=1;
+    write(w.archive,zipOf(broken));
+    rejected([&]{run(v1);},"resource file hash failed");
+    check(!fs::exists(live) && !fs::exists(shader),"failed install left files visible");
+    make("1.0.1");
+    rejected([&]{run(v1);},"archive replaced after review");
+    make("1.0.0");
+    res::Progress cancel;
+    cancel.cancel=true;
+    rejected([&]{res::apply(root,v1,cancel);},"resource cancelled");
+    check(!fs::exists(live) && !fs::exists(shader),"cancelled install left files visible");
+
+    run(v1);
+    check(fs::exists(texture) && fs::exists(script) && !fs::exists(root/"Packages/brick"),"pack destinations");
+    check(inspect().same && inspect("USA").same,"same version detected");
+    res::select(root,v1,true,false);
+    slyforge::packs::Library effects;
+    effects.root=root;
+    check(slyforge::packs::selectedResources(root)==live && effects.selection().id.empty(),"standalone texture choice");
+    res::select(root,v1,true,true);
+    check(effects.selection().id=="evening","shader choice");
+    const auto original=read(texture);
+    const auto update=make("1.1.0");
+    write(live/"extra.txt","user");
+    rejected([&]{run(update);},"edited folder must survive update");
+    check(read(live/"extra.txt")=="user" && read(texture)==original,"unmanaged files preserved");
+    fs::remove(live/"extra.txt");
+    run(update);
+    const auto prev=res::backup(root,"brick");
+    check(res::installed(root,"brick")->version=="1.1.0" && res::installed(prev,"brick")->version=="1.0.0",
+          "updated with rollback copy");
+    run(res::reviewChange(root,"brick",res::Action::Restore));
+    check(res::installed(root,"brick")->version=="1.0.0" && res::installed(prev,"brick")->version=="1.1.0",
+          "rollback restored pack and shader");
+
+    // Simulate process loss between the two directory renames. The second
+    // step has been journaled but not completed. Recovery must be idempotent.
+    const auto stage=res::zip::stagingDirectory(res::store(root));
+    fs::create_directories(stage/"old/ResourcePacks");
+    fs::create_directories(stage/"old/ShaderPacks");
+    const auto id=v1.info.identity;
+    res::Transaction interrupted(root,{{"id","brick"},{"preset","evening"},{"stage",stage.filename().string()},
+                       {"action",int(res::Action::Remove)},{"current",id},{"new",id},{"previous",""}});
+    interrupted.record(1);
+    res::Transaction::move(interrupted.moves[0],false);
+    interrupted.record(2);
+    res::recover(root);
+    res::recover(root);
+    check(read(texture)==original && fs::exists(script),"recovered a partial swap");
+
+    auto remove=res::reviewChange(root,"brick",res::Action::Remove);
+    auto edited=read(script);
+    write(script,edited+"//edited");
+    rejected([&]{run(remove);},"user shader change must survive removal");
+    check(read(script)==edited+"//edited" && read(texture)==original,"edited shader was overwritten");
+    write(script,edited);
+    run(remove);
+    res::select(root,remove,false,false);
+    check(!fs::exists(live) && !fs::exists(shader) && !res::installed(prev,"brick") &&
+          slyforge::packs::selectedResources(root).empty() && effects.selection().id.empty(),"managed removal and deselection");
+    write(script,"local shader");
+    rejected([&]{make("1.0.0");},"conflicting shader");
+    run(make("1.0.0",false));
+    run(res::reviewChange(root,"brick",res::Action::Remove));
+    check(read(script)=="local shader" && read(project)=="private" && read(other)=="other-mod" &&
+          read(folder/"save.dat")=="untouched","standalone texture pack changed other files");
+    std::puts("Resource packages: separate HD, shader, PAL/USA, integrity, cancel, update, recovery, removal");
+}

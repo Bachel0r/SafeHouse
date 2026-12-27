@@ -25,6 +25,7 @@
 #include <imgui/ImGuiFileDialog.h>
 #include <algorithm>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <future>
 #include <map>
@@ -65,6 +66,14 @@ public:
 #endif
     }
     void releaseGraphics() { m_modCovers.clear(); }
+    bool importing() const {
+        return m_modPickerOpen || m_modImport.valid() || m_resources.active() || m_review.active() ||
+               !m_dropped.empty() || (m_sdk.busy() && m_sdk.action()!=modsdk::Action::List);
+    }
+    void queueDrops(std::vector<std::string> files) {
+        for (auto& f:files) m_dropped.push_back(std::move(f));
+    }
+    static const char* dropHint() { return tr("Drop a .sly3mod file here or choose Import mod."); }
 
     std::function<void(modsdk::SeaLaunch)> playSea;
     std::function<void(modsdk::LevelLaunch)> playLevel;
@@ -74,6 +83,12 @@ public:
         m_taskBusy = taskBusy;
         if (!m_loaded) load();
         pollModImport();
+        if (!m_error.empty()) m_dropped.clear();
+        if (!m_dropped.empty() && !modBusy() && !m_review.active() && !m_refreshSdk && GImGui->OpenPopupStack.empty()) {
+            auto path=std::move(m_dropped.front());
+            m_dropped.pop_front();
+            finishModPick(path);
+        }
         if (m_mode == Mode::Sly3Mods) {
             heading("Sly 3");
             if (!m_error.empty()) textWrapped(m_error.c_str(), fonts().body, color::warning);
@@ -239,6 +254,7 @@ private:
     }
 
     void drawPackages() {
+        bool shaderEnabled=false;
         beginCard("ed-packages", {0, 0}, 16);
         overline(tr("Installed mod packages"));
         ImGui::BeginDisabled(modBusy());
@@ -269,7 +285,8 @@ private:
                 return button(label, Tone::Secondary, {std::min(width, measure(fonts().body, label).x + px(48)), px(32)});
             };
             for (const auto& pkg:m_packages)
-                if (pkg.managedBySdk && pkg.id==slyforge::packs::engine && pkg.sdkEnabled.value_or(false)) {
+                if (pkg.managedBySdk && pkg.id==slyforge::packs::engine && pkg.sdkEnabled.value_or(false) && pkg.warning.empty()) {
+                    shaderEnabled=true;
                     if (next(lang.shaders)) m_picker.open(modsDir(),pkg.dir);
                     break;
                 }
@@ -281,8 +298,16 @@ private:
         else if (m_sdk.busy() && (m_sdk.action() == modsdk::Action::Import || m_sdk.action() == modsdk::Action::Approve))
             caption(tr("Importing mod package…"));
         else if (m_sdk.busy() && m_sdk.action() != modsdk::Action::List) caption("SlyForge…");
-        else if (m_packages.empty()) caption(tr("No installed mod packages."));
-        if (sly3() && !m_status.empty()) caption(m_status.c_str(), color::text2);
+        else if (m_packages.empty() && !m_activePack) caption(tr("No installed mod packages."));
+        if (sly3() && m_mode==Mode::Sly3Mods) {
+            if (m_activePack) {
+                const auto& lang=slyforge::packs::labels(l10n::current());
+                textWrapped((std::string(lang.resources)+"  ·  "+m_activePack->name+"  "+m_activePack->version).c_str(),
+                            fonts().tab,color::text);
+                resourceDependency(*m_activePack,shaderEnabled);
+            } else if (m_status.empty() && !modBusy()) caption(dropHint());
+        }
+        if (sly3() && !m_status.empty()) textWrapped(m_status.c_str(),fonts().body,m_statusError?color::warning:color::text2);
         drawPackageCards();
         if (!m_conflicts.empty()) {
             gap(6);
@@ -293,7 +318,11 @@ private:
         endCard();
         if (sly3()) {
             m_configEditor.draw(m_status);
-            m_picker.draw();
+            m_picker.draw(m_resources,shaderEnabled);
+            if (m_resources.draw(modsDir(),shaderEnabled,m_status)) {
+                m_statusError=false;
+                scanPackages();
+            }
             if (auto review = m_review.draw()) startSdk(modsdk::Action::Approve, {}, {}, std::move(review));
         }
         drawRemoval();
@@ -668,7 +697,7 @@ private:
 
     static const char* modPickerTitle() { return tr("Choose a mod archive"); }
 
-    bool modBusy() const { return (sly3() && m_taskBusy) || m_modPickerOpen || m_modImport.valid() || m_sdk.busy(); }
+    bool modBusy() const { return (sly3() && m_taskBusy) || m_modPickerOpen || m_modImport.valid() || m_sdk.busy() || m_resources.active(); }
 
     std::string sdkRegion() const {
         return m_inst.region.empty() ? m_backend.selectedRegion(m_game) : regionKey(m_inst.region);
@@ -754,9 +783,13 @@ private:
         m_modPickerOpen = false;
         if (selected.empty()) return;
         m_status.clear();
+        m_statusError=false;
         m_modImport = std::async(std::launch::async,
-            [file = cane::path(selected), mods = modsDir(), game = m_inst.game, region = m_inst.region, format = m_inst.filesFormat] {
-                return cane::mods::importArchive(file, mods, game, region, format);
+            [file = cane::path(selected), mods = modsDir(), game = m_inst.game, region = m_inst.region,
+             key = sly3()?modRegion():std::string{}, format = m_inst.filesFormat] {
+                return cane::mods::importArchive(file, mods, game, region, format, [&](auto& archive) {
+                    throw ResourceReady{packsui::reviewInstall(archive,file,mods,key)};
+                });
             });
     }
 
@@ -768,10 +801,15 @@ private:
                 m_status = installed.extra.contains("level_design") ? tr("Mod installed.") :
                     trf("Installed: %s loads %s now (Mods/Packages).", sly3() ? "Sly 3" : "Sly 2", installed.id.c_str());
                 scanProjects();
+            } catch (const ResourceReady& ready) {
+                try { m_resources.open(ready.review,modsDir()); }
+                catch (const std::exception& e) { m_status=resourceError(e); m_statusError=true; }
             } catch (const cane::mods::SdkReviewRequired& review) {
                 startSdk(modsdk::Action::Import, {}, review.archive);
             } catch (const std::exception& e) {
-                m_status = trf("Could not import the mod: %s", e.what());
+                m_statusError=true;
+                m_status = trf("Could not import the mod: %s",e.what());
+                m_dropped.clear();
             }
         }
         if (!m_modPickerOpen) return;
@@ -897,6 +935,15 @@ private:
 
     void scanPackages() {
         std::error_code ec;
+        m_activePack.reset();
+        if (sly3()) {
+            try {
+                packsui::recover(modsDir());
+                const auto path=slyforge::packs::selectedResources(modsDir());
+                if (!path.empty() && packsui::occupied(path/mods::kManifestName))
+                    m_activePack=packsui::installed(modsDir(),packsui::portable(path.filename()));
+            } catch (const std::exception& e) { m_statusError=true; m_status=resourceError(e); }
+        }
         m_packages.clear();
         m_refreshSdk = false;
         m_hasJetpack = false;
@@ -1017,6 +1064,11 @@ private:
     ModCoverCache m_modCovers;
     ModConfigEditor m_configEditor;
     PackPicker m_picker;
+    struct ResourceReady { packsui::Review review; };
+    ResourceDialog m_resources;
+    std::optional<packsui::Info> m_activePack;
+    std::deque<std::string> m_dropped;
+    bool m_statusError=false;
     filedialog::Async m_modPicker;
     bool m_modPickerOpen = false;
     std::future<cane::mods::Manifest> m_modImport;

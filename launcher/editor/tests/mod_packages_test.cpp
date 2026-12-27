@@ -4,6 +4,7 @@
 // mod-packages-tests SCRATCH_FOLDER SAMPLE.sly3mod (the scratch folder is emptied first)
 #include "../mod_archive.h"
 #include "../mod_guest.h"
+#include "../resource_store.h"
 
 #include <cstdio>
 #include <functional>
@@ -142,6 +143,8 @@ struct World {
         std::printf("%-28s %s\n", what, reason.c_str());
     }
 };
+
+#include "resource_packages_test.h"
 
 void archives(const World& w) {
     // The player's own files next to the packages.
@@ -353,6 +356,7 @@ int main(int argc, char** argv) try {
     fs::create_directories(w.mods);
     archives(w);
     programs(w, read(argv[2]));
+    resourcePackages(w);
     if (!failures) fs::remove_all(w.root);
     std::printf(failures ? "%d failed\n" : "mod packages: all passed\n", failures);
     return failures ? 1 : 0;

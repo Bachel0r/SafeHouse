@@ -1,0 +1,172 @@
+#pragma once
+#include "resource_store.h"
+#include "mod_guest.h"
+#include "../ui/widgets.h"
+#include "../../platform/shader_text.h"
+
+#include <chrono>
+#include <future>
+#include <memory>
+
+namespace cane::ui {
+namespace packsui = mods::resource;
+
+inline std::string resourceError(const std::exception& e) {
+    const std::string_view reason=e.what();
+    if (reason=="Cancelled") return tr("Cancelled");
+    if (reason==packsui::changed) return tr("The resource pack was changed. Your files have been kept.");
+    if (reason=="This folder already contains a different pack.") return tr("This folder already contains a different pack.");
+    if (reason=="Not enough free space for this resource pack.") return tr("Not enough free space for this resource pack.");
+    return trf("Cannot use this resource pack: %s",e.what());
+}
+
+inline bool supportsPackShaders() {
+#ifdef _WIN32
+    return modguest::supported();
+#else
+    return false;
+#endif
+}
+
+inline void resourceDependency(const packsui::Info& info,bool enabled) {
+    if (!modguest::supported())
+        textWrapped(tr("HD textures only. This build cannot load materials or shaders."),fonts().body,color::warning);
+    else if (!info.preset.empty()) {
+        const auto preset=slyforge::packs::title(info.preset);
+        const char* message=supportsPackShaders() && enabled ? tr("The shader is available under Shaders.") :
+            tr("Textures work without Shader Engine. Enable it for the included shader.");
+        textWrapped((preset+" · "+message).c_str(),fonts().body,color::text2);
+    }
+}
+
+class ResourceDialog {
+    using Review=packsui::Review;
+    using Action=packsui::Action;
+    using Progress=packsui::Progress;
+    std::optional<Review> item;
+    std::shared_ptr<Progress> progress;
+    std::future<void> worker;
+    bool pending=false, textures=true, shader=false;
+    std::string error;
+public:
+    bool active() const { return item.has_value(); }
+    bool busy() const { return worker.valid(); }
+    ~ResourceDialog() { if (progress) progress->cancel=true; }
+
+    void open(Review review, const fs::path& mods) {
+        textures=true;
+        shader=false;
+        if (review.current) {
+            slyforge::packs::Library lib;
+            lib.root=mods;
+            lib.resources=true;
+            textures=lib.selection().id==review.info.id;
+        }
+        item=std::move(review);
+        error.clear();
+        pending=true;
+    }
+
+    bool draw(const fs::path& mods,bool enabled,std::string& status) {
+        if (!item) return false;
+        const auto& r=*item;
+        const bool remove=r.action==Action::Remove;
+        const bool restore=r.action==Action::Restore;
+        const char* action=remove?tr("Remove resource pack"):restore?tr("Restore previous version"):
+            r.current?tr("Update resource pack"):tr("Install resource pack");
+        const auto title=std::string(action)+"###resource-review";
+        if (pending) { ImGui::OpenPopup(title.c_str()); pending=false; }
+        auto* viewport=ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->GetWorkCenter(),ImGuiCond_Always,{.5f,.5f});
+        ImGui::SetNextWindowSize({std::min(px(590),viewport->WorkSize.x-px(24)),
+                                  std::min(px(remove?322:454),viewport->WorkSize.y-px(32))});
+        if (!ImGui::BeginPopupModal(title.c_str(),nullptr,ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize)) return false;
+        bool done=false, dismiss=false;
+        if (busy() && worker.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+            try {
+                worker.get();
+                status=remove?tr("Resource pack removed."):restore?tr("Previous version restored."):
+                    tr("Resource pack installed. Restart Sly 3 to apply changes.");
+                done=dismiss=true;
+            } catch (const std::exception& e) {
+                error=resourceError(e);
+            }
+            progress.reset();
+        }
+
+        const bool back=ImGui::IsKeyPressed(ImGuiKey_Escape,false) ||
+                        ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false);
+        const auto& info=r.info;
+        ImGui::BeginChild("##resource-summary",{0,-(controlHeight()+px(12))},ImGuiChildFlags_None,ImGuiWindowFlags_NavFlattened);
+        textWrapped(info.name.c_str(),fonts().heading,color::text);
+        std::string version=tr("Version");
+        if (r.current && !remove && !r.same) version+=" "+r.current->version+" →";
+        version+=" "+info.version+"  ·  PAL / USA";
+        caption(version.c_str());
+        gap(5);
+        textWrapped(trf("%u textures · %u material maps",info.textures,info.materials).c_str(),fonts().body,color::text);
+        if (!remove && !restore && !r.same) {
+            const auto space=trf("%.2f GB",double(r.bytes)/(1ull<<30));
+            caption(trf("Required space: %s",space.c_str()).c_str(),color::text2);
+        }
+        gap(8);
+        if (!error.empty()) {
+            textWrapped(error.c_str(),fonts().body,color::warning);
+        } else if (busy()) {
+            const auto phase=progress->phase.load();
+            const auto total=progress->total.load();
+            textWrapped(phase==Progress::Phase::Installing ? tr("Finishing installation…") :
+                        phase==Progress::Phase::Checking ? tr("Checking files…") : tr("Installing textures…"),fonts().tab,color::text);
+            if (total && phase==Progress::Phase::Extracting) {
+                const auto fraction=std::min(1.0,double(progress->bytes.load())/double(total));
+                ImGui::PushStyleColor(ImGuiCol_PlotHistogram,vec(color::cta));
+                ImGui::ProgressBar(float(fraction),{-1,px(12)},"");
+                ImGui::PopStyleColor();
+                char percent[64];
+                std::snprintf(percent,sizeof percent,"%.1f%%     %u / %u",fraction*100.0,
+                    progress->files.load(),info.textures+info.materials+unsigned(!info.preset.empty())+unsigned(info.materials>0));
+                caption(percent,color::text);
+            } else if (phase==Progress::Phase::Checking) caption(std::to_string(progress->files.load()).c_str());
+        } else if (remove) {
+            textWrapped(tr("Only this resource pack, its included shader and its backup will be removed."),fonts().body,color::warning);
+        } else if (r.same) {
+            textWrapped(tr("This version is already installed."),fonts().body,color::text);
+        } else if (!dismiss) {
+            if (r.current && !restore) caption(tr("The previous version will remain available."));
+            toggleRow(tr("Use these textures"),&textures,nullptr,px(45));
+            if (!info.preset.empty() && supportsPackShaders() && enabled) {
+                toggleRow(tr("Use the included shader"),&shader,slyforge::packs::title(info.preset).c_str());
+                caption(tr("Only enable shaders from a source you trust."),color::warning);
+            } else resourceDependency(info,enabled);
+            caption(slyforge::packs::labels(l10n::current()).restart,color::text2);
+        }
+        ImGui::EndChild();
+        if (busy()) {
+            ImGui::BeginDisabled(progress->phase==Progress::Phase::Installing || progress->cancel);
+            if (button(tr("Cancel"),Tone::Secondary) || back) progress->cancel=true;
+            ImGui::EndDisabled();
+        } else if (!dismiss) {
+            const bool closeOnly=r.same || !error.empty();
+            dismiss=button(closeOnly ? tr("Close") : tr("Cancel"),Tone::Quiet) || back;
+            if (!closeOnly) {
+                ImGui::SameLine();
+                const auto width=std::min(ImGui::GetContentRegionAvail().x,measure(fonts().tab,action).x+px(60));
+                if (button(action,remove?Tone::Danger:Tone::Primary,{width,0}) && !dismiss) {
+                    progress=std::make_shared<Progress>();
+                    worker=std::async(std::launch::async,[mods,review=r,p=progress,use=textures,effect=shader&&enabled] {
+                        packsui::apply(mods,review,*p);
+                        packsui::select(mods,review,use,effect);
+                    });
+                }
+            }
+        }
+        if (dismiss) {
+            ImGui::CloseCurrentPopup();
+            item.reset();
+            pending=false;
+        }
+        ImGui::EndPopup();
+        return done;
+    }
+};
+} // namespace cane::ui

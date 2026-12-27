@@ -1,0 +1,274 @@
+#pragma once
+// Data-only packages use the ordinary mod manifest and ZIP reader, but have
+// their own closed set of destinations. They can never install a guest module.
+#include "mod_archive.h"
+#include "../../platform/sha256.h"
+#include "../../platform/shader_packs.h"
+#include "../../platform/shader_source.h"
+
+#include <atomic>
+#include <charconv>
+#include <cstring>
+#include <map>
+#include <set>
+
+namespace cane::mods::resource {
+namespace fs = std::filesystem;
+namespace zip = archive_detail;
+namespace packs = slyforge::packs;
+using Json = nlohmann::json;
+using config::require;
+
+constexpr size_t metadataLimit = 32 * 1024;
+constexpr size_t indexLimit = 8 * 1024 * 1024;
+constexpr size_t layerLimit = 96 * 1024 * 1024;
+constexpr size_t rulesLimit = 4 * 1024 * 1024;
+constexpr auto indexName = "SHA256SUMS";
+
+inline Json parse(const std::string& data) {
+    return Json::parse(data, [](int depth, auto, auto&) {
+        require(depth <= 6, "Invalid resource pack metadata.");
+        return true;
+    });
+}
+inline bool validName(const std::string& name) { return packs::valid(name) && zip::safeComponent(name); }
+inline bool lowercaseHash(std::string_view s, size_t width = 64) {
+    return s.size() == width && s.find_first_not_of("0123456789abcdef") == s.npos;
+}
+inline bool versionNumber(std::string_view v) {
+    for (int i = 0; i < 3; ++i) {
+        const auto sep = v.find('.');
+        auto part = v.substr(0, sep);
+        if (part.empty() || part.size() > 6 || part.find_first_not_of("0123456789") != part.npos) return false;
+        if (i == 2) return sep == v.npos;
+        if (sep == v.npos) return false;
+        v.remove_prefix(sep + 1);
+    }
+    return false;
+}
+inline std::string digest(const std::string& value) { return sha256Hex(value.data(), value.size()); }
+inline std::string portable(const fs::path& path) {
+    const auto s = path.generic_u8string();
+    return {s.begin(), s.end()};
+}
+
+struct Info {
+    std::string id, name, version, preset, indexHash, identity;
+    unsigned textures = 0, materials = 0;
+    std::string resources() const { return "ResourcePacks/" + id; }
+    std::string shader() const { return "ShaderPacks/" + preset; }
+    std::string fragment() const { return shader() + "/post.frag"; }
+};
+
+inline Info describe(const std::string& raw) {
+    require(raw.size() <= metadataLimit, "Resource pack manifest is too large.");
+    const auto json = parse(raw);
+    Manifest m;
+    std::string error;
+    require(json.is_object() && json.value("format_version", 0) == 1 && json.at("format_version").is_number_integer() &&
+            manifestFromJson(json, m, error) && m.game == "sly3" && validName(m.id) &&
+            json.contains("version") && versionNumber(m.version), "Invalid Sly 3 resource pack manifest.");
+    for (const auto& [key, value] : json.items()) {
+        require(key == "format" || key == "format_version" || key == "game" || key == "regions" ||
+                key == "id" || key == "name" || key == "author" || key == "description" || key == "version" ||
+                key == "resource_pack", "Unexpected field in resource pack manifest.");
+    }
+    // Resource selection is shared by both regions. Texture names already
+    // include the game's content hash; unknown names fall back to the disc.
+    require(m.regions.size() == 2 && std::set<std::string>(m.regions.begin(), m.regions.end()) ==
+            std::set<std::string>{"Europe","USA"}, "This pack must support both Europe and USA.");
+    require(!m.name.empty() && m.name.size() <= 100 && m.name.find("##") == m.name.npos &&
+            std::none_of(m.name.begin(), m.name.end(), [](unsigned char ch){return ch < 32 || ch == 127;}),
+            "Invalid resource pack display name.");
+    const auto& d = json.at("resource_pack");
+    require(d.is_object() && d.size() == 5 && d.at("format").is_number_integer() && d.at("format") == 1 &&
+            d.at("textures").is_number_unsigned() && d.at("textures") >= 1 && d.at("textures") <= 32768 &&
+            d.at("materials").is_number_unsigned() && d.at("materials") <= 8192, "Invalid resource pack file counts.");
+    Info result{m.id, m.name, m.version, d.at("preset").get<std::string>(), d.at("index_sha256").get<std::string>(),
+                digest(raw), d.at("textures").get<unsigned>(), d.at("materials").get<unsigned>()};
+    require((result.preset.empty() || validName(result.preset)) && lowercaseHash(result.indexHash),
+            "Invalid shader name or resource index.");
+    return result;
+}
+
+inline bool textureName(std::string_view name) {
+    auto number = [&](char sep) {
+        unsigned n = 0;
+        const auto end = name.find(sep);
+        if (end == name.npos || end == 0 || end > 4 || name.front() == '0') return false;
+        const auto r = std::from_chars(name.data(), name.data() + end, n);
+        if (r.ec != std::errc{} || r.ptr != name.data()+end || !n || n > 8192) return false;
+        name.remove_prefix(end+1);
+        return true;
+    };
+    return number('x') && number('_') && name.size() == 20 && lowercaseHash(name.substr(0,16),16) && name.ends_with(".png");
+}
+
+using Index = std::map<std::string,std::string>;
+inline Index readIndex(const Info& info, const std::string& data) {
+    require(data.size() <= indexLimit && digest(data) == info.indexHash, "Resource pack index checksum failed.");
+    Index result;
+    const auto folder = info.resources() + "/";
+    const auto textures = folder + "Textures/";
+    const auto layers = folder + "Materials/";
+    auto src = std::string_view(data);
+    unsigned colors = 0, atlases = 0, shaders = 0;
+    while (!src.empty()) {
+        const auto end = src.find('\n');
+        require(end != src.npos && end > 66 && end <= 210 && src.substr(64,2) == "  " &&
+                lowercaseHash(src.substr(0,64)), "Invalid resource pack checksum line.");
+        const std::string name(src.substr(66,end-66));
+        if (name.starts_with(textures) && textureName(std::string_view(name).substr(textures.size()))) {
+            ++colors;
+        } else if (name.starts_with(layers) && name.ends_with(".png") &&
+                   validName(name.substr(layers.size(),name.size()-layers.size()-4))) {
+            ++atlases;
+        } else if (!info.preset.empty() && name == info.fragment()) {
+            ++shaders;
+        } else require(name == folder+"Materials.json", "File not allowed in a resource pack.");
+        require(result.size() < 50000 && result.emplace(name,src.substr(0,64)).second, "Duplicate resource file.");
+        src.remove_prefix(end+1);
+    }
+    require(colors == info.textures && atlases == info.materials && shaders == unsigned(!info.preset.empty()) &&
+            (!atlases || result.contains(folder+"Materials.json")), "Incomplete resource pack.");
+    return result;
+}
+
+inline void validateRules(const Info& info, const Index& index, const std::string& data) {
+    const auto doc = parse(data);
+    const auto& rules = doc.at("materials");
+    require(doc.at("format") == 1 && (!doc.contains("applyToReplacements") || doc.at("applyToReplacements").is_boolean()) &&
+            rules.is_object() && rules.size() <= 32768, "Unsupported Materials.json.");
+    std::set<std::string> used;
+    for (const auto& [name, settings] : rules.items()) {
+        require(index.contains(info.resources()+"/Textures/"+name) && settings.is_object(), "Missing material texture.");
+        if (auto at = settings.find("atlas"); at != settings.end()) {
+            const auto key = at->get<std::string>();
+            require(validName(key) && index.contains(info.resources()+"/Materials/"+key+".png"), "Missing material atlas.");
+            used.insert(key);
+        }
+    }
+    require(used.size() == info.materials, "Unreferenced material atlas.");
+}
+
+inline std::string smallEntry(zip::Contents& contents, mz_uint i, size_t limit) {
+    auto* reader = &contents.archive.reader;
+    mz_zip_archive_file_stat s{};
+    require(mz_zip_reader_file_stat(reader,i,&s) && s.m_uncomp_size && s.m_uncomp_size <= limit,
+            "Invalid resource pack entry size.");
+    std::string data(size_t(s.m_uncomp_size), '\0');
+    require(mz_zip_reader_extract_to_mem(reader,i,data.data(),data.size(),0), "Cannot read resource pack metadata.");
+    return data;
+}
+
+struct Package {
+    Info info;
+    std::string checksums;
+    Index index;
+};
+inline Package inspect(zip::Contents& contents) {
+    Package p;
+    p.info = describe(contents.manifest);
+    auto* reader = &contents.archive.reader;
+    require(contents.entries.size() == mz_zip_reader_get_num_files(reader), "Unexpected resource directory entry.");
+    for (const auto& file : contents.entries)
+        if (file.path == indexName) p.checksums = smallEntry(contents,file.index,indexLimit);
+    p.index = readIndex(p.info,p.checksums);
+    require(contents.entries.size() == p.index.size()+2, "Unexpected resource pack contents.");
+    for (const auto& file : contents.entries) {
+        const auto name = portable(file.path);
+        if (name == kManifestName || name == indexName) continue;
+        mz_zip_archive_file_stat s{};
+        require(p.index.contains(name) && mz_zip_reader_file_stat(reader,file.index,&s) &&
+                s.m_uncomp_size && s.m_uncomp_size <= layerLimit, "Invalid resource pack entry.");
+        if (name.ends_with(".png")) continue;
+        const bool shader = name == p.info.fragment();
+        const auto data = smallEntry(contents,file.index,shader ? 16384 : rulesLimit);
+        require(digest(data) == p.index.at(name), "Resource metadata checksum failed.");
+        if (shader) {
+            require(packs::source(data).find("sfShade") != std::string::npos, "Missing shader entry point.");
+        } else validateRules(p.info,p.index,data);
+    }
+    return p;
+}
+
+struct Progress {
+    std::atomic<bool> cancel{false};
+    std::atomic<uint64_t> bytes{0}, total{0};
+    std::atomic<unsigned> files{0};
+    enum class Phase { Checking, Extracting, Installing };
+    std::atomic<Phase> phase{Phase::Checking};
+    void check() const { require(!cancel, "Cancelled"); }
+};
+
+struct Output {
+    Progress& progress;
+    std::ofstream out;
+    uint64_t expected, written = 0;
+    Sha256 hash;
+    unsigned char header[33]{};
+
+    static size_t write(void* ctx, mz_uint64 offset, const void* data, size_t size) {
+        auto& self = *static_cast<Output*>(ctx);
+        if (self.progress.cancel || self.written != offset || size > self.expected-self.written) return 0;
+        if (offset < sizeof(self.header))
+            std::memcpy(self.header+offset,data,std::min(size,sizeof(self.header)-size_t(offset)));
+        if (!self.out.write(static_cast<const char*>(data),std::streamsize(size))) return 0;
+        self.hash.update(data,size);
+        self.written += size;
+        self.progress.bytes += size;
+        return size;
+    }
+    bool png(bool atlas) const {
+        auto be32 = [](const unsigned char* b) {
+            return (uint32_t(b[0])<<24) | (uint32_t(b[1])<<16) | (uint32_t(b[2])<<8) | uint32_t(b[3]);
+        };
+        const auto w = be32(header+16), h = be32(header+20);
+        return written > 33 && !std::memcmp(header,"\x89PNG\r\n\x1a\n",8) && be32(header+8)==13 &&
+               !std::memcmp(header+12,"IHDR",4) && w && h && w<=8192 && h<=8192 &&
+               (!atlas || (!(w%2) && !(h%2))) && header[24]==8 &&
+               (header[25]==6 || (!atlas && header[25]==2)) && !header[26] && !header[27] &&
+               !header[28] && mz_crc32(0, header+12,17)==be32(header+29);
+    }
+};
+
+// The staging directory was created exclusively for this transaction. Never
+// concatenate a name from the ZIP until it is in the reviewed allowlist.
+inline void extract(zip::Contents& c, const Package& p, const fs::path& stage, Progress& progress) {
+    auto* reader = &c.archive.reader;
+    const auto folder = stage/p.info.resources();
+    fs::create_directories(folder/"Textures");
+    if (p.info.materials) fs::create_directory(folder/"Materials");
+    if (!p.info.preset.empty()) fs::create_directories(stage/p.info.shader());
+    config::safePath(folder/"Textures");
+    if (p.info.materials) config::safePath(folder/"Materials");
+    if (!p.info.preset.empty()) config::safePath(stage/p.info.shader());
+    progress.phase = Progress::Phase::Extracting;
+    progress.bytes = 0;
+    progress.files = 0;
+    progress.total = c.total - p.checksums.size() - c.manifest.size();
+    for (const auto& file : c.entries) {
+        progress.check();
+        const auto name = portable(file.path);
+        if (name == kManifestName || name == indexName) continue;
+        const auto& checksum = p.index.at(name);
+        const auto path = stage/file.path;
+        mz_zip_archive_file_stat stat{};
+        require(!fs::exists(fs::symlink_status(path)) && mz_zip_reader_file_stat(reader,file.index,&stat),
+                "Resource path is already occupied.");
+        Output target{progress, std::ofstream(path,std::ios::binary),stat.m_uncomp_size};
+        const bool ok = target.out && mz_zip_reader_extract_to_callback(reader,file.index,Output::write,&target,0);
+        target.out.close();
+        progress.check();
+        require(ok && target.out && target.written == target.expected && target.hash.hex() == checksum,
+                "Could not write or verify a resource file. Check free space and the package.");
+        if (name.ends_with(".png"))
+            require(target.png(name.find("/Materials/") != name.npos), "Unsupported PNG in resource pack.");
+        ++progress.files;
+    }
+    config::writeAtomic(folder/kManifestName,c.manifest);
+    config::writeAtomic(folder/indexName,p.checksums);
+    if (!p.info.preset.empty())
+        config::writeAtomic(stage/p.info.shader()/".resource-owner",p.info.identity);
+}
+} // namespace cane::mods::resource

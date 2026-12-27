@@ -1,0 +1,313 @@
+#pragma once
+#include "resource_package.h"
+#include "../../platform/install.h"
+#include <optional>
+
+namespace cane::mods::resource {
+
+inline bool occupied(const fs::path& path) {
+    return fs::exists(fs::symlink_status(path));
+}
+inline fs::path absoluteRoot(const fs::path& mods) {
+    auto root = fs::absolute(mods).lexically_normal();
+    config::safePath(root);
+    return root;
+}
+
+inline std::string receipt(const fs::path& path, size_t limit) {
+    config::safePath(path);
+    require(packs::plain(path,false) && fs::hard_link_count(path)==1, "Invalid resource pack receipt.");
+    return packs::read(path,limit);
+}
+inline std::optional<Info> installed(const fs::path& root, const std::string& id) {
+    require(validName(id), "Invalid resource pack name.");
+    const auto dir = root/"ResourcePacks"/id;
+    if (!occupied(dir)) return {};
+    config::safePath(dir);
+    require(packs::plain(dir,true) && occupied(dir/kManifestName), "This folder already contains a different pack.");
+    auto info = describe(receipt(dir/kManifestName,metadataLimit));
+    require(info.id==id && packs::plain(dir/indexName,false), "This folder already contains a different pack.");
+    if (!info.preset.empty())
+        require(receipt(root/info.shader()/".resource-owner",64)==info.identity, "Unexpected shader owner.");
+    return info;
+}
+
+enum class Action { Install, Restore, Remove };
+struct Review {
+    Action action = Action::Install;
+    fs::path source;
+    Info info;
+    std::optional<Info> current, previous;
+    uint64_t bytes = 0;
+    bool same = false;
+};
+
+inline fs::path store(const fs::path& root) { return root/".slyforge"/"resource-installs"; }
+inline fs::path backup(const fs::path& root, const std::string& id) { return store(root)/"previous"/id; }
+inline fs::path needFolder(const fs::path& root, const std::string& name) {
+    const auto folder = root/name;
+    config::ensureDirectory(folder);
+    return folder;
+}
+inline fs::path lockPath(const fs::path& root) {
+    auto path = needFolder(root,".slyforge")/"library.lock";
+    if (occupied(path)) {
+        config::safePath(path);
+        require(packs::plain(path,false) && fs::hard_link_count(path)==1, "Unsafe mod library lock.");
+    }
+    return path;
+}
+inline bool enoughSpace(uint64_t free, uint64_t bytes) {
+    return free >= bytes && free-bytes >= (16ull << 20);
+}
+inline void checkSpace(fs::path dir, uint64_t bytes) {
+    while (!dir.empty() && !fs::exists(dir) && dir!=dir.parent_path()) dir=dir.parent_path();
+    const auto available=fs::space(dir).available;
+    require(available != uintmax_t(-1) && enoughSpace(available,bytes), "Not enough free space for this resource pack.");
+}
+
+inline Review reviewInstall(zip::Contents& c, const fs::path& file, const fs::path& mods, const std::string& region) {
+    require(region=="USA" || region=="Europe" || region.starts_with("Europe v"), "Select Europe or USA for Sly 3 first.");
+    const auto pack=inspect(c);
+    // Allow room for filesystem block rounding, the journal and preferences.
+    Review r{Action::Install,file,pack.info};
+    r.bytes=c.total + uint64_t(c.entries.size())*4096;
+    auto root=fs::absolute(mods).lexically_normal();
+    if (occupied(root)) {
+        config::safePath(root);
+        r.current=installed(root,r.info.id);
+        r.previous=installed(backup(root,r.info.id),r.info.id);
+        if (r.current) {
+            require(r.current->preset==r.info.preset, "A new pack must keep the previous shader name.");
+            r.same=r.info.identity==r.current->identity;
+            require(r.same || compareVersions(r.info.version,r.current->version)>0, "Select a newer pack version.");
+        } else {
+            require(!r.previous && (r.info.preset.empty() || !occupied(root/r.info.shader())),
+                    "This folder already contains a different pack.");
+        }
+    }
+    if (!r.same) checkSpace(root,r.bytes);
+    return r;
+}
+
+inline Review reviewChange(const fs::path& mods, const std::string& id, Action action) {
+    const auto root=absoluteRoot(mods);
+    Review r;
+    r.action=action;
+    r.current=installed(root,id);
+    r.previous=installed(backup(root,id),id);
+    require(r.current && (action==Action::Remove || (action==Action::Restore && r.previous)), "No matching resource pack.");
+    r.info=action==Action::Restore ? *r.previous : *r.current;
+    return r;
+}
+
+constexpr auto changed = "The resource pack was changed. Your files have been kept.";
+inline void verifyInstalled(const fs::path& root, const Info& info, Progress& progress) {
+    // Refuse to retire modified packs, arbitrary additional files, links and
+    // extra directories. The two small receipts are bound to the reviewed id.
+    const auto dir=root/info.resources();
+    auto entries=readIndex(info,receipt(dir/indexName,indexLimit));
+    entries.emplace(info.resources()+"/"+kManifestName,info.identity);
+    entries.emplace(info.resources()+"/"+indexName,info.indexHash);
+    if (!info.preset.empty()) entries.emplace(info.shader()+"/.resource-owner",digest(info.identity));
+    progress.phase=Progress::Phase::Checking;
+    progress.files=0;
+    progress.bytes=0;
+    progress.total=0;
+    auto visit=[&](const fs::path& base) {
+        config::safePath(base);
+        require(packs::plain(base,true),changed);
+        for (const auto& entry : fs::recursive_directory_iterator(base)) {
+            progress.check();
+            auto path=entry.path();
+            if (packs::plain(path,true)) {
+                require(path==dir/"Textures" || (info.materials && path==dir/"Materials"),changed);
+                continue;
+            }
+            auto it=entries.find(portable(path.lexically_relative(root)));
+            require(it!=entries.end() && packs::plain(path,false) && fs::hard_link_count(path)==1 &&
+                    fs::file_size(path)<=layerLimit,changed);
+            require(hashFile(path,[&]{return progress.cancel.load();})==it->second,changed);
+            entries.erase(it);
+            ++progress.files;
+        }
+    };
+    visit(dir);
+    if (!info.preset.empty()) visit(root/info.shader());
+    require(entries.empty(),changed);
+}
+
+// Only move complete directories on the same volume. A small write-ahead
+// record stores the next rename, never an arbitrary path supplied by a ZIP.
+// If the process stops, a subsequent visit to Mods reverses unfinished moves.
+struct Transaction {
+    struct Move {
+        fs::path from, to;
+        std::string owner;
+        bool shader;
+    };
+    fs::path root, stage, journal;
+    Json plan;
+    std::vector<Move> moves;
+
+    Transaction(const fs::path& root, Json data)
+        : root(root), journal(store(root)/"pending.json"), plan(std::move(data)) {
+        const auto id=plan.at("id").get<std::string>(), preset=plan.at("preset").get<std::string>();
+        const auto tmp=plan.at("stage").get<std::string>();
+        const auto before=plan.at("current").get<std::string>(), prev=plan.at("previous").get<std::string>();
+        const auto after=plan.at("new").get<std::string>();
+        const int op=plan.at("action").get<int>();
+        require(validName(id) && (preset.empty() || validName(preset)) && tmp.starts_with(".import-") &&
+                tmp.size()>8 && tmp.size()<64 && tmp.find_first_not_of("0123456789-",8)==tmp.npos &&
+                (before.empty() || lowercaseHash(before)) && (prev.empty() || lowercaseHash(prev)) &&
+                lowercaseHash(after) && op>=0 && op<=int(Action::Remove),"Invalid resource installation journal.");
+        stage=store(root)/tmp;
+        config::safePath(stage);
+        const auto prior=backup(root,id);
+        auto pair=[&](const fs::path& a,const fs::path& b,const std::string& owner) {
+            require(lowercaseHash(owner),"Invalid resource owner.");
+            moves.push_back({a/"ResourcePacks"/id,b/"ResourcePacks"/id,owner,false});
+            if (!preset.empty()) moves.push_back({a/"ShaderPacks"/preset,b/"ShaderPacks"/preset,owner,true});
+        };
+        if (!prev.empty() && op!=int(Action::Restore)) pair(prior,stage/"discard",prev);
+        if (!before.empty()) pair(root,stage/"old",before);
+        if (op==int(Action::Install)) pair(stage/"new",root,after);
+        if (op==int(Action::Restore)) pair(prior,root,prev);
+        if (!before.empty() && op!=int(Action::Remove)) pair(stage/"old",prior,before);
+    }
+
+    static void move(const Move& m, bool reverse) {
+        const auto& from=reverse?m.to:m.from;
+        const auto& to=reverse?m.from:m.to;
+        config::safePath(from.parent_path());
+        config::safePath(to.parent_path());
+        const auto& present=reverse && !occupied(from) ? to : from;
+        config::safePath(present);
+        require(packs::plain(present,true) && (m.shader ? receipt(present/".resource-owner",64) :
+                digest(receipt(present/kManifestName,metadataLimit)))==m.owner,changed);
+        if (present==to) return; // stopped after recording the step, before the rename
+        require(!occupied(to),"This folder already contains a different pack.");
+        fs::rename(from,to);
+    }
+
+    void record(size_t count) {
+        plan["pending"]=count;
+        config::writeAtomic(journal,plan.dump());
+    }
+    void undo() {
+        auto count=plan.at("pending").get<size_t>();
+        require(count<=moves.size(),"Invalid resource installation step.");
+        while (count) {
+            move(moves[count-1],true);
+            record(--count);
+        }
+        require(fs::remove(journal),"Could not clear the resource installation journal.");
+    }
+    void commit() {
+        try {
+            for (size_t i=0;i<moves.size();++i) {
+                record(i+1);
+                move(moves[i],false);
+            }
+            require(fs::remove(journal),"Could not commit the resource pack.");
+        } catch (...) {
+            if (occupied(journal)) undo();
+            throw;
+        }
+    }
+};
+
+inline void recoverLocked(const fs::path& root) {
+    const auto journal=store(root)/"pending.json";
+    if (!occupied(journal)) return;
+    Transaction interrupted(root,config::read(journal));
+    interrupted.undo();
+    // Only the private incoming payload can be left after all old folders
+    // are back. Never delete files discovered from an untrusted journal.
+}
+inline void recover(const fs::path& mods) {
+    if (!occupied(store(mods)/"pending.json")) return;
+    const auto root=absoluteRoot(mods);
+    FileLock lock(lockPath(root));
+    recoverLocked(root);
+}
+
+inline bool same(const std::optional<Info>& a,const std::optional<Info>& b) {
+    return (!a && !b) || (a && b && a->identity==b->identity);
+}
+
+inline void apply(const fs::path& mods,const Review& r,Progress& progress) {
+    require(validName(r.info.id) && !r.same,"Review this pack again.");
+    auto dir=fs::absolute(mods).lexically_normal();
+    if (!occupied(dir)) {
+        config::safePath(dir.parent_path());
+        config::ensureDirectory(dir);
+    }
+    const auto root=absoluteRoot(dir);
+    FileLock lock(lockPath(root));
+    needFolder(root/".slyforge","resource-installs");
+    recoverLocked(root);
+    const auto prev=needFolder(needFolder(store(root),"previous"),r.info.id);
+    auto folders=[&](const fs::path& base) {
+        needFolder(base,"ResourcePacks");
+        if (!r.info.preset.empty()) needFolder(base,"ShaderPacks");
+    };
+    folders(root);
+    folders(prev);
+    auto check=[&](const fs::path& where,const std::optional<Info>& expected) {
+        const auto actual=installed(where,r.info.id);
+        require(same(actual,expected),changed);
+        if (actual) {
+            require(actual->preset==r.info.preset,changed);
+            verifyInstalled(where,*actual,progress);
+        } else require(r.info.preset.empty() || !occupied(where/r.info.shader()),"This folder already contains a different pack.");
+    };
+    check(root,r.current);
+    check(prev,r.previous);
+    const auto parent=fs::canonical(store(root));
+    zip::Stage staging{parent,zip::stagingDirectory(parent)};
+    const auto stage=staging.path;
+    folders(needFolder(stage,"old"));
+    folders(needFolder(stage,"discard"));
+    if (r.action==Action::Install) {
+        zip::Contents contents;
+        zip::open(contents,r.source);
+        auto pack=inspect(contents);
+        require(pack.info.identity==r.info.identity && contents.total+uint64_t(contents.entries.size())*4096==r.bytes,
+                "The package changed after review. Please import it again.");
+        checkSpace(root,r.bytes);
+        extract(contents,pack,needFolder(stage,"new"),progress);
+    }
+    progress.check();
+    progress.phase=Progress::Phase::Installing;
+    Transaction t(root,{{"id",r.info.id},{"preset",r.info.preset},{"action",int(r.action)},
+                         {"stage",portable(stage.filename())},{"new",r.info.identity},
+                         {"current",r.current?r.current->identity:""},{"previous",r.previous?r.previous->identity:""}});
+    try {
+        t.commit();
+    } catch (...) {
+        // Keep the staged backup until recovery if Windows still holds a file.
+        if (occupied(t.journal)) staging.path.clear();
+        throw;
+    }
+}
+
+inline void select(const fs::path& root,const Review& review,bool textures,bool shader) {
+    packs::Library lib;
+    lib.root=root;
+    lib.resources=true;
+    const auto& pack=review.info;
+    const bool remove=review.action==Action::Remove;
+    auto change=[&](const std::string& id, bool enable) {
+        if (id.empty()) return;
+        auto choice=lib.selection();
+        if (enable && !remove) choice.id=id;
+        else if (choice.id==id) choice.id.clear();
+        else return;
+        lib.save(choice);
+    };
+    change(pack.id,textures);
+    lib.resources=false;
+    change(pack.preset,shader);
+}
+} // namespace cane::mods::resource

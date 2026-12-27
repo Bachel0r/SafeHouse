@@ -213,8 +213,8 @@ void replayNav(const ui::fixtures::Options& options, int frame, cane::launcher::
     if (token == "select") pad.select = true;
 }
 // The drop target and router: main() installs one per window.
-std::function<void(std::string)>& dropHandler() {
-    static std::function<void(std::string)> handler;
+std::function<void(std::vector<std::string>)>& dropHandler() {
+    static std::function<void(std::vector<std::string>)> handler;
     return handler;
 }
 
@@ -460,12 +460,33 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         shell.open(ui::View::Settings);
         settings.selectCategory("games");
     };
-    // Drag and drop: the image goes to the page of the game it is.
-    dropHandler() = [&](std::string file) {
-        if (job.busy) {
+    // Drop and file-dialog imports use the same review, grant and install path.
+    dropHandler() = [&](std::vector<std::string> files) {
+        if (files.empty()) return;
+        if (job.busy || !GImGui->OpenPopupStack.empty()
+#ifdef CANE_LAUNCHER_EDITOR
+            || sly3Mods.importing() || editorPage.importing()
+#endif
+        ) {
             shell.toast(cane::tr("Wait for the current task to finish first."), false);
             return;
         }
+#ifdef CANE_LAUNCHER_EDITOR
+        auto mod=[](const auto& file) {
+            return cane::mods::archive_detail::asciiLower(cane::utf8(cane::path(file).extension()))==".sly3mod";
+        };
+        if (std::any_of(files.begin(),files.end(),mod)) {
+            if (files.size()>16 || !std::all_of(files.begin(),files.end(),mod)) {
+                shell.toast(ui::EditorPage::dropHint(),false);
+                return;
+            }
+            if (shell.game!=GameId::Sly3) shell.selectGame(GameId::Sly3);
+            page.openSly3Mods();
+            sly3Mods.queueDrops(std::move(files));
+            return;
+        }
+#endif
+        const auto& file=files.front();
         // (the install page shows the region and any problem with the image)
         const auto check = cane::checkDisc(cane::path(file));
         if (check.game && cane::installable(*check.game) && check.status != cane::DiscCheck::Status::NotSupportedYet) {
@@ -475,7 +496,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         shell.toast(check.message.empty() ? std::string(cane::tr("That disc image cannot be installed.")) : check.message, false);
     };
     glfwSetDropCallback(window, [](GLFWwindow*, int count, const char** paths) {
-        if (count && dropHandler()) dropHandler()(paths[0]);
+        if (count>0 && dropHandler()) dropHandler()(std::vector<std::string>(paths,paths+count));
     });
 
     std::unique_ptr<Offscreen> offscreen;
@@ -488,7 +509,10 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         else if (s == "reextract") page.showReextract(shell.game);
         else if (s == "desktop-shortcut") page.showDesktopShortcut(shell.game, false);
         else if (s == "editor" && page.openEditor) page.openEditor();
-        else if (s == "mods" && page.openSly3Mods) page.openSly3Mods();
+        else if (s == "mods" && page.openSly3Mods) {
+            if (!fixture->dropMods.empty()) dropHandler()(fixture->dropMods);
+            else page.openSly3Mods();
+        }
         else if (s == "localisation" && page.openLocalisation) page.openLocalisation();
         else if (s.rfind("settings", 0) == 0) {
             shell.open(ui::View::Settings);
@@ -1241,6 +1265,7 @@ bool screenshotOptions(const std::vector<std::string>& args, ui::fixtures::Optio
             while (list >> token) options.pointer.push_back(token);
         }
         else if (a == "--iso" && i + 1 < args.size()) options.iso = args[++i];
+        else if (a == "--drop-mod" && i + 1 < args.size()) options.dropMods.push_back(args[++i]);
         else if (a == "--language" && i + 1 < args.size()) options.language = args[++i];
         else if (a == "--delay" && i + 1 < args.size()) options.delay = std::atof(args[++i].c_str());
         else if (a == "--frame-rate" && i + 1 < args.size()) {
