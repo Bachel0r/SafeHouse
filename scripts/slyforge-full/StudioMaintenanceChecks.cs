@@ -57,9 +57,10 @@ internal static class StudioMaintenanceChecks
     }
 
     private static readonly string[] Parts = {
-        "SlySdk.exe", "SlySdk.dll", "SlyForge.Project.ico", "Blender/blender.exe",
+        "SlySdk.exe", "SlySdk.dll", "SlyForge.Cli.exe", "SlyForge.Project.ico", "Blender/blender.exe",
         "GuestRuntime/Sly3-Release.exe", "WorldEditor/Sly3-Release.exe",
-        "Samples/changed.slyn", "Samples/clean.slyn", "Packages/starter.sly3mod"
+        "Samples/changed.slyn", "Samples/clean.slyn", "Packages/starter.sly3mod",
+        "Samples/canal-coupe/README.md", "Samples/canal-taxi/README.md", "Samples/jetpack/README.md"
     };
 
     private static string release;
@@ -92,6 +93,44 @@ internal static class StudioMaintenanceChecks
     }
 
     private static void InjectFailure() { throw new IOException("intentional pre-commit failure"); }
+
+    private static void ExistingUserUpdate()
+    {
+        Account("update-only");
+        var application = Plan();
+        string root = shell.DefaultRoot;
+        Assert(OfflineSetup.UpdateExisting(application, true, false, Fill) == 3 &&
+               !Directory.Exists(root) && values.Count == 0, "update-only cannot create a fresh installation");
+        application.Install(false, false, delegate {}, Fill);
+        Assert(shell.Read(Shell.ReviewKey, Shell.ReviewValue) == Path.Combine(root, "SlySdk.exe"),
+               "standalone launcher discovers the Studio reviewer");
+        string state = Tx.Digest(Tx.Under(root, Tx.Stamp));
+        Payload("update-only-next");
+        var update = Plan();
+        Assert(OfflineSetup.UpdateExisting(update, false, false, Fill) == 4 &&
+               OfflineSetup.UpdateExisting(update, true, true, Fill) == 0 &&
+               Tx.Digest(Tx.Under(root, Tx.Stamp)) == state && update.Backup == null,
+               "no framework installation or mutation during the readiness check");
+        Assert(OfflineSetup.UpdateExisting(update, true, false, Fill) == 0 &&
+               Directory.Exists(update.Backup) && !File.Exists(shell.Desktop) && !File.Exists(shell.Start) &&
+               Read(root, "SlySdk.dll") == release + "-SlySdk.dll", "update-only reuses the registered folder");
+        Assert(Plan().Remove() == null && values.Count == 0, "removal cleans the reviewer that Studio registered");
+
+        Account("custom-reviewer");
+        const string custom = @"D:\Studio Beta\SlySdk.exe";
+        shell.Set(Shell.ReviewKey, Shell.ReviewValue, custom);
+        shell.Commit();
+        Install(Plan());
+        Assert(shell.Read(Shell.ReviewKey, Shell.ReviewValue) == custom && Plan().Remove() == null &&
+               shell.Read(Shell.ReviewKey, Shell.ReviewValue) == custom, "preserve a custom reviewer");
+
+        Account("changed-reviewer");
+        Install(Plan());
+        shell.Set(Shell.ReviewKey, Shell.ReviewValue, custom);
+        shell.Commit();
+        Assert(Plan().Remove() == null && shell.Read(Shell.ReviewKey, Shell.ReviewValue) == custom,
+               "preserve a reviewer selected after installation");
+    }
 
     private static void Managed()
     {
@@ -158,22 +197,97 @@ internal static class StudioMaintenanceChecks
         Assert(File.Exists(Tx.Under(root, Tx.Uninstaller)) && Tx.Digest(shell.Desktop) == desk,
                "uninstaller and shortcut restored");
         Put(root, "Blender/blender.exe", "modified by user");
+        Put(root, "SlySdk.exe", "edited launcher");
+        Put(root, "SlySdk.dll", "edited editor");
         File.WriteAllText(shell.Desktop, "foreign shortcut replacement");
         var final = Plan();
         Assert(final.Remove() == root && !File.Exists(Tx.Under(root, "SlySdk.exe")) &&
                !File.Exists(Tx.Under(root, "Samples/clean.slyn")) &&
-               Read(root, "Blender/blender.exe") == "modified by user" &&
+               !File.Exists(Tx.Under(root, "Blender/blender.exe")) && !File.Exists(Tx.Under(root, "SlySdk.dll")) &&
+               Read(final.Recovered, "Blender/blender.exe") == "modified by user" &&
+               Read(final.Recovered, "SlySdk.exe") == "edited launcher" &&
+               Read(final.Recovered, "SlySdk.dll") == "edited editor" &&
+               Read(root, Tx.Stamp).Contains("Mode=Retained") &&
                Read(root, "Samples/changed.slyn") == "user project" &&
-               Read(root, "Other/private.txt") == "personal", "remove only unchanged owned files");
+               Read(root, "Packages/starter.sly3mod") == "custom package" &&
+               Read(root, "Other/private.txt") == "personal", "keep edited components outside user data");
         Assert(!File.Exists(shell.Start) && File.ReadAllText(shell.Desktop) == "foreign shortcut replacement" &&
                shell.Read(Shell.Apps, "DisplayName") == "" && shell.Read(Shell.Command, "") == "" &&
                shell.Read(Shell.Ext, "") == "AnotherApp.Project" && shell.Read(Shell.App, "EditorPreference") == "untouched" &&
                Read(profile, "preferences.txt") == "profile", "preserve foreign registrations, shortcuts and profile");
-        Reject(delegate { Install(Plan()); }, "refuse reinstall over unowned binary path");
-        File.Move(Tx.Under(root, "Blender/blender.exe"), Path.Combine(profile, "edited-blender"));
-        File.Move(shell.Desktop, Path.Combine(profile, "my-link"));
+        Install(Plan(), false);
+        Assert(Read(root, "Samples/changed.slyn") == "user project" &&
+               Read(root, "Packages/starter.sly3mod") == "custom package" &&
+               Read(root, "SlySdk.exe") == "second-SlySdk.exe" &&
+               Read(root, "SlySdk.dll") == "second-SlySdk.dll" &&
+               Read(root, "Blender/blender.exe") == "second-Blender/blender.exe" &&
+               Read(final.Recovered, "SlySdk.exe") == "edited launcher" &&
+               File.ReadAllText(shell.Desktop) == "foreign shortcut replacement",
+               "direct reinstall uses package binaries and retains projects and recovery files");
+    }
+
+    private static void ChangedComponents()
+    {
+        Account("modified-components");
+        string root = shell.DefaultRoot;
         Install(Plan());
-        Assert(Read(root, "Samples/changed.slyn") == "user project", "reinstall with retained user data");
+        Put(root, "SlySdk.exe", "changed app");
+        Put(root, "SlySdk.dll", "changed library");
+        Put(root, "GuestRuntime/Sly3-Release.exe", "changed host");
+        var update = Plan();
+        update.FailBeforeCommit = InjectFailure;
+        Reject(delegate { Install(update); }, "rollback when replacing modified app files");
+        Assert(Read(root, "SlySdk.exe") == "changed app" && Read(root, "SlySdk.dll") == "changed library" &&
+               Read(root, "GuestRuntime/Sly3-Release.exe") == "changed host", "original edited components restored");
+        update = Plan();
+        Install(update);
+        Assert(Read(root, "SlySdk.exe") == "second-SlySdk.exe" && Read(root, "SlySdk.dll") == "second-SlySdk.dll" &&
+               Read(root, "GuestRuntime/Sly3-Release.exe") == "second-GuestRuntime/Sly3-Release.exe" &&
+               Read(update.Backup, "SlySdk.exe") == "changed app" &&
+               Read(update.Backup, "SlySdk.dll") == "changed library" &&
+               Read(update.Backup, "GuestRuntime/Sly3-Release.exe") == "changed host",
+               "modified program files remain in backup and never replace fresh components");
+
+        Put(root, "SlySdk.exe", "altered again");
+        Put(root, "WorldEditor/Sly3-Release.exe", "altered editor");
+        var removing = Plan();
+        removing.FailBeforeCommit = InjectFailure;
+        Reject(delegate { removing.Remove(); }, "rollback both uninstall directories");
+        Assert(Read(root, "SlySdk.exe") == "altered again" &&
+               Read(root, "WorldEditor/Sly3-Release.exe") == "altered editor" &&
+               Read(root, "SlySdk.dll") == "second-SlySdk.dll" && Shell.Matches(shell.Start, root) &&
+               shell.Read(Shell.Apps, "InstallLocation") == root, "uninstall rollback reunites modified and original files");
+        removing = Plan();
+        Assert(removing.Remove() == null && !Directory.Exists(root) &&
+               Read(removing.Recovered, "SlySdk.exe") == "altered again" &&
+               Read(removing.Recovered, "WorldEditor/Sly3-Release.exe") == "altered editor",
+               "changed component recovery without a leftover installation root");
+        Install(Plan());
+        Assert(Read(root, "SlySdk.exe") == "second-SlySdk.exe" &&
+               Read(removing.Recovered, "SlySdk.exe") == "altered again", "fresh reinstall with separate recovery");
+
+        // A collision without any package provenance is still a hard stop.
+        Put(root, "Projects/Personal.slyn", "personal");
+        Plan().Remove();
+        Put(root, "Blender/blender.exe", "unknown custom program");
+        Reject(delegate { Install(Plan()); }, "refuse reinstall over unowned binary path");
+        Assert(Read(root, "Blender/blender.exe") == "unknown custom program" &&
+               Read(root, "Projects/Personal.slyn") == "personal", "unowned collision leaves all user files alone");
+    }
+
+    private static void LegacyGuides()
+    {
+        const string coupe = "0367038acc9a66330cd8a8f70b84c3816a841e695c3e384f47f20a2327b62d53";
+        const string taxi = "be56498ccd26a763cd0f09e5761c3fba5dab18a324034bc75370c7f545a12e2c";
+        const string jet = "089a8a23cd278d30950e74757409044bfd2ad36da6714e9099c287789a0f09f2";
+        Assert(Tx.ReplaceR2Guide("Samples/canal-coupe/README.md", coupe, true) &&
+               Tx.ReplaceR2Guide("Samples/canal-taxi/README.md", taxi, true) &&
+               Tx.ReplaceR2Guide("Samples/jetpack/README.md", jet, true), "three known R2 guides yield to universal guides");
+        Assert(!Tx.ReplaceR2Guide("Samples/canal-coupe/README.md", taxi, true) &&
+               !Tx.ReplaceR2Guide("Samples/canal-taxi/README.md", taxi, false) &&
+               !Tx.ReplaceR2Guide("Samples/private/README.md", jet, true) &&
+               !Tx.ReplaceR2Guide("Samples/jetpack/README.md", new string('0', 64), true),
+               "keep wrong-path, retired and edited R2 guides");
     }
 
     private static void Legacy(bool redirected)
@@ -186,6 +300,8 @@ internal static class StudioMaintenanceChecks
         Put(root, "Toolchain/llvm-mingw/bin/old.exe", "retired compiler");
         Put(root, "Samples/Local/test.slyn", "my legacy work");
         Put(root, "Samples/changed.slyn", "legacy sample");
+        Put(root, "Samples/canal-coupe/README.md", "edited R2 guide");
+        Put(root, "Samples/Local/README.md", "private guide");
         Put(root, "notes.txt", "private note");
         string marker = "[Studio]\r\nFamily=SlyForge.Studio.Windows.x64\r\nMode=Installed\r\nPath=" + root +
             "\r\nVersion=1.0.0\r\nDesktop=1\r\n[Samples]\r\ntime=12.34\r\n";
@@ -246,7 +362,14 @@ internal static class StudioMaintenanceChecks
                Read(root, "Samples/changed.slyn") == "legacy sample" && Tx.Digest(shell.Start) == menu &&
                shell.Read(Shell.Apps, "QuietUninstallString") == "" && shell.Read(Shell.Ext, "") == Shell.ProgId,
                "migrate R2 and later DLL, keep projects, retire old toolchain");
+        Assert(Read(root, "Samples/canal-coupe/README.md") == "edited R2 guide" &&
+               Read(root, "Samples/Local/README.md") == "private guide" &&
+               Read(root, "Samples/jetpack/README.md") == "second-Samples/jetpack/README.md",
+               "upgrade keeps edited and private guides and adds the new guide when absent");
         Plan().Remove();
+        Assert(Read(root, "Samples/canal-coupe/README.md") == "edited R2 guide" &&
+               Read(root, "Samples/Local/README.md") == "private guide" &&
+               !File.Exists(Tx.Under(root, "Samples/jetpack/README.md")), "uninstall preserves edited guides");
         Assert(shell.Read(Shell.Ext, "") == "" && !File.Exists(shell.Start) &&
                (redirected ? Tx.Digest(direct) == originalLink : !File.Exists(direct)),
                "remove local shortcuts only, preserve redirected R2 desktop bytes");
@@ -321,9 +444,12 @@ internal static class StudioMaintenanceChecks
                    "the actual payload is accepted by the uninstall inventory reader");
             Payload("first");
             Managed();
+            ChangedComponents();
+            LegacyGuides();
             Legacy(false);
             Legacy(true);
             Guards();
+            ExistingUserUpdate();
             Console.WriteLine("Passed " + checks + " isolated Studio maintenance checks.");
             return 0;
         }

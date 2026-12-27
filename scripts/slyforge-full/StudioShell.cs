@@ -9,6 +9,9 @@ using Microsoft.Win32;
 internal sealed class StudioShell
 {
     internal const string App = @"Software\SlyForgeStudio";
+    internal const string ReviewKey = @"Software\SlySDK";
+    internal const string ReviewValue = "ModReviewExecutable";
+    private const string ProjectUrl = "https://github.com/Mr-Shakos/SafeHouse";
     internal const string Apps = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SlyForgeStudio";
     internal const string Ext = @"Software\Classes\.slyn";
     internal const string ProgId = "SlyForgeStudio.Project";
@@ -66,7 +69,7 @@ internal sealed class StudioShell
         using (var k = Registry.CurrentUser.OpenSubKey(key, true))
             if (k != null) k.DeleteValue(name, false);
         // Never remove a non-empty key, a user's unrelated values or UserChoice.
-        for (string p = key; p == App || p == Apps || p.StartsWith(Ext, StringComparison.Ordinal) ||
+        for (string p = key; p == App || p == Apps || p == ReviewKey || p.StartsWith(Ext, StringComparison.Ordinal) ||
              p.StartsWith(Project, StringComparison.Ordinal); p = p.Substring(0, p.LastIndexOf('\\'))) {
             using (var k = Registry.CurrentUser.OpenSubKey(p))
                 if (k == null || k.ValueCount != 0 || k.SubKeyCount != 0) break;
@@ -189,6 +192,7 @@ internal sealed class StudioShell
         Set(Apps, "InstallLocation", root);
         Set(Apps, "DisplayVersion", version);
         Set(Apps, "Publisher", "Mr-Shakos");
+        if (Get(Apps, "URLInfoAbout") == null) Set(Apps, "URLInfoAbout", ProjectUrl);
         Set(Apps, "DisplayIcon", Path.Combine(root, "SlySdk.exe") + ",0");
         Set(Apps, "UninstallString", RemoveCommand(root));
         if (Win.Equals(Read(Apps, "QuietUninstallString"), RemoveCommand(root) + " /S"))
@@ -201,6 +205,14 @@ internal sealed class StudioShell
         Set(Project, "", "SlyForge Studio project");
         Set(Project + @"\DefaultIcon", "", ProjectIcon(root));
         Set(Command, "", OpenCommand(root));
+        // The standalone SafeHouse launcher uses this fallback only when a
+        // bundled reviewer is absent. Never replace a user's existing choice.
+        string reviewer = Path.Combine(root, "SlySdk.exe");
+        if (Get(ReviewKey, ReviewValue) == null && File.Exists(reviewer) &&
+            File.Exists(Path.Combine(root, "SlyForge.Cli.exe"))) {
+            Set(ReviewKey, ReviewValue, reviewer);
+            Set(App, "RegisteredReviewer", reviewer);
+        }
         Set(Apps, "DisplayName", OfflineSetup.Label);
     }
 
@@ -217,6 +229,7 @@ internal sealed class StudioShell
         }
         ClearOwn(Apps, "DisplayVersion", version);
         ClearOwn(Apps, "Publisher", "Mr-Shakos");
+        ClearOwn(Apps, "URLInfoAbout", ProjectUrl);
         ClearOwn(Apps, "DisplayIcon", Path.Combine(root, "SlySdk.exe") + ",0");
         ClearOwn(Apps, "NoRepair", 1);
         ClearOwn(Apps, "NoModify", 1);
@@ -226,6 +239,11 @@ internal sealed class StudioShell
         Set(Apps, "UninstallString", null);
         Set(Apps, "InstallLocation", null);
         Set(Apps, "DisplayName", null);
+        string reviewer = Path.Combine(root, "SlySdk.exe");
+        if (Object.Equals(Get(App, "RegisteredReviewer"), reviewer)) {
+            ClearOwn(ReviewKey, ReviewValue, reviewer);
+            ClearOwn(App, "RegisteredReviewer", reviewer);
+        }
         foreach (string name in new[] { "InstallDirectory", "StartSha256", "DesktopSha256", "MarkerSha256" })
             Set(App, name, null);
     }

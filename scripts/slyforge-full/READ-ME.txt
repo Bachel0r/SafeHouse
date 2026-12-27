@@ -32,8 +32,9 @@ runtime en vervangen programmabestanden blijven alleen in de herstelmap.
 
 Ga naar Windows-instellingen > Apps > Geïnstalleerde apps > SlyForge Studio.
 Kies Verwijderen en bevestig. Sluit de editor en bijbehorende tools vooraf.
-Aangepaste bestanden en eigen projecten blijven staan, net als de voorkeuren,
-de herstelmap en de gedeelde Microsoft-runtime. Het verwijderprogramma kan
+Je projecten, aangepaste voorbeelden en voorkeuren blijven staan. Gewijzigde
+programmaonderdelen vind je terug in een aparte map .sf-kept-* naast Studio.
+De herstelkopie en de gedeelde Microsoft-runtime blijven behouden. Setup kan
 een tijdelijke kopie van zichzelf achterlaten in de Windows-map voor
 tijdelijke bestanden. Een koppeling op een omgeleid bureaublad kun je na
 het verwijderen van Studio zelf wissen.
@@ -68,8 +69,9 @@ The old toolchain, runtime and replaced program files stay in the recovery
 folder only.
 
 Close Studio and its tools. Go to Windows Settings > Apps > Installed apps >
-SlyForge Studio. Choose Uninstall and confirm. Modified files, personal
-projects, preferences, the recovery folder and the shared Microsoft runtime
+SlyForge Studio. Choose Uninstall and confirm. Your edited samples, projects
+and preferences stay in place. Modified program components move to a separate
+.sf-kept-* folder next to Studio. The recovery copy and shared .NET runtime
 are kept. A temporary copy of the removal tool may remain in the Windows
 temporary folder. You can remove a leftover shortcut on a redirected desktop
 yourself after uninstalling Studio.

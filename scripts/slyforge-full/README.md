@@ -38,8 +38,24 @@ During an update, Setup keeps edited samples, custom packages, loose project fil
 
 A failed activation or registration reverses the directory switch and restores the affected registry values and shortcuts. A failed operation may leave a separate `.sf-new-` or `.sf-del-` directory. Preserve all such directories for inspection if Windows prevented recovery. This compensating transaction cannot guarantee recovery after power loss, forced termination or a second filesystem failure. Manual downgrade requires a matching installation backup and shell state. Do not start an old uninstaller from the recovery folder.
 
-Removal verifies the installed inventory against the manifest pinned in the running removal program. Only matching unmodified files enter the removal transaction. Edited files and unknown content stay in the original folder. A small retained-data marker allows later setup to recognize that location. Conflicts with personal files on incoming program paths stop installation for review. The uninstaller runs from a verified per-user temporary copy, which may remain until ordinary temporary-file cleanup.
+Removal verifies the installed inventory against the manifest pinned in the running removal program. The uninstaller removes unmodified files listed in that inventory. It moves modified program components to a separate sibling directory named `.sf-kept-*` so that they cannot interfere with reinstallation. Edited projects, samples, packages and unrelated files stay in their original folder. A small retained-data marker allows later setup to recognize that location. Conflicts with personal files on incoming program paths stop installation for review. The uninstaller runs from a verified per-user temporary copy, which may remain until ordinary temporary-file cleanup.
 
 ## Maintenance regression coverage
 
 `assemble.py` builds `StudioMaintenanceChecks.exe` separately from Setup.exe. Its fixture-only failure injection is excluded from the distributed executable. The tests use the actual package inventory, a copy of the final setup binary and synthetic small payloads. They exercise new installations, R2 migration with a newer DLL, upgrades and reinstallations, edited examples, unknown files, associations, shortcut ownership, refusal of stale registrations, locked files, junctions, unsafe paths, forced failures and rollback. Fixture files remain under the runner's temporary workbench folder. The checks do not exercise a real user's registry, Windows Settings UI, elevation or the installation of .NET.
+
+## Updating an existing Windows user installation
+
+Run `Setup.exe --check-current-user` from the extracted kit to check registration, the installation path, open Studio tools and the .NET Desktop prerequisite. This read-only check does not extract the payload. After closing Studio, run `Setup.exe --update-current-user` to apply the verified package through the same transaction used by the setup window. Wait for the process to exit before opening Studio.
+
+The update accepts only the current user's recognized installation. It never accepts a destination argument, creates missing shortcuts, installs .NET or starts the editor. It keeps an intact `.sf-old-*` recovery directory alongside Studio. For a first installation or interactive diagnosis, open Setup.exe without arguments.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Check or update succeeded |
+| 1 | Validation, file access or update failed. Run Setup interactively for details. |
+| 2 | Invalid arguments |
+| 3 | No registered installation to update |
+| 4 | Microsoft .NET 9 Desktop x64 is missing |
+
+When the standalone SafeHouse launcher has no local reviewer, it can find the installed Studio through `HKCU\Software\SlySDK\ModReviewExecutable`. Setup fills a missing value only if both tools are present. It preserves an existing reviewer, respects a later change and grants no mod permissions.

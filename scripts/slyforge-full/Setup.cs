@@ -202,6 +202,19 @@ internal static class OfflineSetup
         return done.Task;
     }
 
+    // Managed updates use the same transaction and verified payload as the
+    // interactive installer. No first install, prerequisite install, shortcut
+    // creation or arbitrary destination is allowed on this path.
+    internal static int UpdateExisting(StudioMaintenance install, bool runtimePresent, bool verifyOnly,
+                                       Action<string, Action<int>> extract)
+    {
+        if (!install.Updating) return 3;
+        if (!runtimePresent) return 4;
+        install.Preflight();
+        if (!verifyOnly) install.Install(false, false, delegate { }, extract);
+        return 0;
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -210,6 +223,16 @@ internal static class OfflineSetup
         if (String.Equals(Path.GetFileName(Application.ExecutablePath), StudioMaintenance.Uninstaller,
                           StringComparison.OrdinalIgnoreCase))
             return args.Length == 0 ? StudioMaintenance.Uninstall(false) : 2;
+        if (args.Length == 1 && (args[0] == "--update-current-user" || args[0] == "--check-current-user")) {
+            try {
+                return UpdateExisting(StudioMaintenance.Current(), HasDesktop(),
+                                      args[0] == "--check-current-user", Extract);
+            }
+            catch (Exception problem) {
+                Console.Error.WriteLine(problem.Message);
+                return 1;
+            }
+        }
         if (args.Length != 0) {
             if (args.Length != 1 || (args[0] != "--stage-check" && args[0] != "--layout-check") ||
                 Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
@@ -692,9 +715,21 @@ internal sealed class PreviewWindow : Form
     {
         if (busy) return;
         if (finished) {
-            Process.Start(new ProcessStartInfo(Path.Combine(displayPath, "SlySdk.exe")) {
-                WorkingDirectory = displayPath, UseShellExecute = true });
-            Close();
+            try {
+                string studio = Path.Combine(displayPath, "SlySdk.exe");
+                OfflineSetup.CheckLocal(studio);
+                using (var started = Process.Start(new ProcessStartInfo(studio) {
+                    WorkingDirectory = displayPath, UseShellExecute = false })) {
+                    if (started == null) throw new IOException(studio);
+                }
+                Close();
+            }
+            catch (Exception issue) {
+                MessageBox.Show(this, T(
+                    "Studio is geïnstalleerd, maar kon niet starten. Probeer het opnieuw of open Studio later via het startmenu.",
+                    "Studio is installed, but could not start. Try again or open Studio later from the Start menu.")
+                    + Environment.NewLine + issue.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
             return;
         }
         busy = true;

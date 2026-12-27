@@ -27,6 +27,7 @@ internal sealed class StudioMaintenance
     internal bool MenuAvailable { get { return StudioShell.LocalLink(shell.Start); } }
     internal bool DesktopAvailable { get { return StudioShell.LocalLink(shell.Desktop); } }
     internal string Backup { get; private set; }
+    internal string Recovered { get; private set; }
 
     private static string T(string nl, string en) { return OfflineSetup.T(nl, en); }
     private static void Check(bool ok, string detail)
@@ -254,6 +255,24 @@ internal sealed class StudioMaintenance
                name.EndsWith(".sly3mod", StringComparison.OrdinalIgnoreCase);
     }
 
+    // R2 did not install a content manifest. Its sample timestamps cannot
+    // distinguish an edited guide. Only these exact release bytes may yield to
+    // a replacement at the same path. All other R2 examples are kept.
+    internal static bool ReplaceR2Guide(string relative, string hash, bool replacement)
+    {
+        if (!replacement) return false;
+        switch (relative.ToLowerInvariant()) {
+            case "samples/canal-coupe/readme.md":
+                return hash == "0367038acc9a66330cd8a8f70b84c3816a841e695c3e384f47f20a2327b62d53";
+            case "samples/canal-taxi/readme.md":
+                return hash == "be56498ccd26a763cd0f09e5761c3fba5dab18a324034bc75370c7f545a12e2c";
+            case "samples/jetpack/readme.md":
+                return hash == "089a8a23cd278d30950e74757409044bfd2ad36da6714e9099c287789a0f09f2";
+            default:
+                return false;
+        }
+    }
+
     // Do not mix the previous private .NET runtime or old compiler with this
     // framework-dependent release. Keep them intact in the original directory.
     private static bool LegacyComponent(string name, bool incoming)
@@ -295,8 +314,13 @@ internal sealed class StudioMaintenance
             if (legacy && !example && LegacyComponent(name, replaced)) continue;
             string former;
             bool owned = old.TryGetValue(name, out former);
+            // The complete old tree becomes Backup. Never overlay a managed
+            // program component onto a fresh package, even when locally edited
+            // or when the new package has retired that component.
+            if (owned && !example) continue;
             string hash = Digest(source);
-            if (owned && former == hash && (!example || replaced)) continue;
+            if (owned && replaced && former == hash) continue;
+            if (legacy && example && ReplaceR2Guide(name, hash, replaced)) continue;
             if (replaced && hash == next[name]) continue;
             Check(!replaced || example, T("eigen bestand op programmapad ", "user file on program path ") + name);
             OfflineSetup.CheckLocal(target);
@@ -443,8 +467,9 @@ internal sealed class StudioMaintenance
         }
     }
 
-    // Only the manifest-owned, unchanged files cross the boundary. All other
-    // files stay at exactly the same paths. Until commit, no bytes are deleted.
+    // Unchanged package files go into a temporary removal directory. Modified
+    // program components move to their own recovery tree. User projects and
+    // edited examples stay at their original paths. Both moves are reversible.
     internal string Remove()
     {
         string remaining = null;
@@ -457,7 +482,8 @@ internal sealed class StudioMaintenance
             owned.Add(Uninstaller, Digest(setup));
             var moved = new List<string>();
             var directories = new HashSet<string>(Win);
-            string trash = Sibling(".sf-del-");
+            var saved = new HashSet<string>(Win);
+            string trash = Sibling(".sf-del-"), recovery = null;
             Check(CreateDirectory(trash, IntPtr.Zero), trash);
             try {
                 // Check the shortcuts while their actual targets still exist.
@@ -465,8 +491,22 @@ internal sealed class StudioMaintenance
                 foreach (var item in owned) {
                     string path = Under(Root, item.Key);
                     OfflineSetup.CheckLocal(path);
-                    if (!File.Exists(path) || Digest(path) != item.Value) continue;
-                    string dest = Under(trash, item.Key);
+                    if (!File.Exists(path)) continue;
+                    string actual = Digest(path);
+                    bool changed = actual != item.Value;
+                    if (changed) {
+                        if (Example(item.Key)) continue;
+                        // Changed ownership data is a verification failure, never
+                        // an invitation to accept a different removal inventory.
+                        Check(!Win.Equals(item.Key, Stamp) && !Win.Equals(item.Key, Inventory) &&
+                              !Win.Equals(item.Key, Uninstaller), item.Key);
+                        if (recovery == null) {
+                            recovery = Sibling(".sf-kept-");
+                            Check(CreateDirectory(recovery, IntPtr.Zero), recovery);
+                        }
+                        saved.Add(item.Key);
+                    }
+                    string dest = Under(changed ? recovery : trash, item.Key);
                     OfflineSetup.CheckLocal(dest);
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
                     OfflineSetup.CheckLocal(dest);
@@ -474,20 +514,26 @@ internal sealed class StudioMaintenance
                         directories.Add(item.Key.Substring(0, end));
                     File.Move(path, dest);
                     moved.Add(item.Key);
-                    Check(Digest(dest) == item.Value, item.Key);
+                    Check(Digest(dest) == actual, item.Key);
                 }
                 Check(moved.Contains(Stamp) && moved.Contains(Inventory) && moved.Contains(Uninstaller), Root);
                 Commit();
+                Recovered = recovery;
             }
             catch (Exception problem) {
                 try {
                     for (int i = moved.Count - 1; i >= 0; --i) {
                         string original = Under(Root, moved[i]);
                         OfflineSetup.CheckLocal(original);
-                        File.Move(Under(trash, moved[i]), original);
+                        string copy = Under(saved.Contains(moved[i]) ? recovery : trash, moved[i]);
+                        OfflineSetup.CheckLocal(copy);
+                        File.Move(copy, original);
                     }
                 }
-                catch (Exception rollback) { throw new IOException(trash, new AggregateException(problem, rollback)); }
+                catch (Exception rollback) {
+                    throw new IOException(trash + (recovery == null ? "" : Environment.NewLine + recovery),
+                                          new AggregateException(problem, rollback));
+                }
                 finally { shell.Restore(); }
                 throw;
             }
@@ -499,6 +545,7 @@ internal sealed class StudioMaintenance
                     if (!File.Exists(Under(Root, "SlySdk.exe"))) Marker(Root, false, false);
                 }
                 foreach (string relative in moved) {
+                    if (saved.Contains(relative)) continue;
                     string path = Under(trash, relative);
                     if (Digest(path) == owned[relative]) File.Delete(path);
                 }
@@ -507,7 +554,8 @@ internal sealed class StudioMaintenance
             }
             catch (Exception ex) {
                 throw new IOException(T("Studio is afgemeld. Controleer de bewaarde bestanden in ",
-                    "Studio was unregistered. Review the retained files in ") + Root + " / " + trash, ex);
+                    "Studio was unregistered. Review the retained files in ") + Root + Environment.NewLine + trash +
+                    (Recovered == null ? "" : Environment.NewLine + Recovered), ex);
             }
         });
         return remaining;
@@ -539,8 +587,13 @@ internal sealed class StudioMaintenance
                 Environment.NewLine + app.Root, OfflineSetup.Label, MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 0;
             string remaining = app.Remove();
-            MessageBox.Show(T("Studio is verwijderd.", "Studio has been removed.") + (remaining == null ? "" :
-                Environment.NewLine + T("Bewaarde bestanden in ", "Files retained in ") + remaining), OfflineSetup.Label);
+            string message = T("Studio is verwijderd.", "Studio has been removed.");
+            if (remaining != null)
+                message += Environment.NewLine + T("Bewaarde bestanden in ", "Files retained in ") + remaining;
+            if (app.Recovered != null)
+                message += Environment.NewLine + T("Aangepaste programmaonderdelen in ",
+                    "Modified program components saved in ") + app.Recovered;
+            MessageBox.Show(message, OfflineSetup.Label);
             return 0;
         }
         catch (Exception issue) {
