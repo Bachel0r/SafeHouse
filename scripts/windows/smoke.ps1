@@ -235,9 +235,14 @@ if ($UpdateTest) {
     Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
 }
 
-# --- The uninstaller (it copies itself to %TEMP% and returns at once: wait for the folder to go)
+# NSIS runs a copy in %TEMP%. The child removes bin before the Start menu
+# shortcuts and the uninstall key. Wait for both, with a single bounded timeout.
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SafeHouse'
 $p = StartAndWait (Join-Path $installed 'Uninstall.exe') '/S'
-for ($i = 0; $i -lt 60 -and (Test-Path $bin); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 60; $i++) {
+    if (-not (Test-Path -LiteralPath $bin) -and -not (Test-Path -LiteralPath $uninstallKey)) { break }
+    Start-Sleep -Milliseconds 500
+}
 if ($p.ExitCode -ne 0 -or (Test-Path -LiteralPath $bin)) {
     Write-Host "Uninstaller exit code $($p.ExitCode)"
     if (Test-Path -LiteralPath $bin) {
@@ -245,7 +250,7 @@ if ($p.ExitCode -ne 0 -or (Test-Path -LiteralPath $bin)) {
     }
 }
 Check ($p.ExitCode -eq 0 -and -not (Test-Path $bin)) 'Uninstall.exe /S removes the installation'
-Check (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SafeHouse')) 'removed from Apps & features'
+Check (-not (Test-Path -LiteralPath $uninstallKey)) 'removed from Apps & features'
 
 if ($failures.Count) {
     Write-Host "`n$($failures.Count) check(s) failed:"; $failures | ForEach-Object { Write-Host "  $_" }
