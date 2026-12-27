@@ -342,6 +342,7 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
         result.feedback.maximum = maximum.get<int>();
         result.feedback.impactThresholdKmh = health->at("impactThresholdKmh").get<float>();
         result.feedback.impactDamagePerKmh = health->at("impactDamagePerKmh").get<float>();
+        result.feedback.hardImpactsOnly = health->value("hardImpactsOnly", false);
         if (!std::isfinite(result.feedback.impactThresholdKmh) || result.feedback.impactThresholdKmh < 0
             || result.feedback.impactThresholdKmh > 250 || !std::isfinite(result.feedback.impactDamagePerKmh)
             || result.feedback.impactDamagePerKmh < 0 || result.feedback.impactDamagePerKmh > 100)
@@ -351,6 +352,7 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
     {
         result.feedback.guardImpactThresholdKmh = guard->at("impactThresholdKmh").get<float>();
         result.feedback.guardImpactDamagePerKmh = guard->at("damagePerKmh").get<float>();
+        result.feedback.pushGuards = guard->value("pushOnly", false);
         if (!std::isfinite(result.feedback.guardImpactThresholdKmh) || result.feedback.guardImpactThresholdKmh < 0
             || result.feedback.guardImpactThresholdKmh > 250 || !std::isfinite(result.feedback.guardImpactDamagePerKmh)
             || result.feedback.guardImpactDamagePerKmh < 0 || result.feedback.guardImpactDamagePerKmh > 100)
