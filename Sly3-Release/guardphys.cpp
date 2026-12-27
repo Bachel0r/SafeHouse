@@ -287,7 +287,20 @@ bool FAcceptContactGuard(ALO* palo, CTMSG* pctm)
     if (kind == 0x80000 && (grf & 2))
     {
         pg->nE88 -= amount;  // the dart: asleep at 0, by a count of its own (orig3 +0x1028), not the health
-        if (pg->nE88 <= 0) react(8);
+        if (pg->nE88 <= 0)
+        {
+            // USA 0x16D5D0 / PAL 0x16D5C8: the active sleep job consumes message 0xD
+            // before the reaction job. A repeat dart can interrupt waking without
+            // entering the job again or broadcasting a second mission event.
+            if (auto* sleep = dynamic_cast<JOBSLEEP*>(PjobFind(pg, 0xAF)))
+            {
+                sleep->SetSleepState(0);
+                sleep->tWake = std::max(sleep->tWake, g_clock.t + 5.0f);
+                if (s_fDebug)
+                    std::printf("sleep: t %.3f guard %d repeat dart (wake at %.3f)\n", g_clock.t, palo->oid, sleep->tWake);
+            }
+            else react(8);
+        }
         return true;
     }
     if (kind == 0x200000 && (grf & 2) && pctm->ploSender && FGuardLaunchAllowed(pg, pctm->ploSender, GrfStateBit(6)))
