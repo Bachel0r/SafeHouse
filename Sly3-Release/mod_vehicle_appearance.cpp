@@ -414,6 +414,16 @@ Appearance ParseAppearance(const fs::path& home, const json& entry, std::span<co
             body.Extend(result.model->geometry->aglob[glob]);
     result.authoredSize.bodyMin = body.lo;
     result.authoredSize.bodyMax = body.hi;
+    if (const auto lane = result.mounts.find("driver_approach"); lane != result.mounts.end())
+    {
+        const auto door = result.mounts.find("driver_entry");
+        if (door == result.mounts.end())
+            throw std::runtime_error("A driver_approach mount needs a driver_entry mount");
+        auto& size = result.authoredSize;
+        size.driverApproach = glm::vec3(lane->second[3]);
+        size.driverEntry = glm::vec3(door->second[3]);
+        size.reserveDoor = true;
+    }
     result.authoredSize.groundClearance = -body.lo.z;
     for (std::size_t wheel = 0; wheel < p.size(); ++wheel)
         result.authoredSize.groundClearance = std::max(result.authoredSize.groundClearance,
