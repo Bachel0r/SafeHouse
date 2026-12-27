@@ -96,11 +96,13 @@ std::map<std::string, VehicleAddon> addons;
 struct DoorPlayback
 {
     float time = 0, from = 0, to = 0, seconds = 0;
+    bool eased = false;
 
     float Value(float now) const
     {
         if (seconds <= 0.f) return to;
-        return std::lerp(from, to, std::clamp((now - time) / seconds, 0.f, 1.f));
+        const float u = std::clamp((now - time) / seconds, 0.f, 1.f);
+        return std::lerp(from, to, eased ? u * u * (3.f - 2.f * u) : u);
     }
 };
 
@@ -657,7 +659,7 @@ void LoadModVehicleAppearances(const std::vector<std::string>& roots)
     }
 }
 
-float PlayVehicleDoor(SW* world, LO* vehicle, std::string_view hingeName, bool open)
+float PlayVehicleDoor(SW* world, LO* vehicle, std::string_view hingeName, bool open, float gripSeconds)
 {
     if (!world || !vehicle || !g_transition.fWorldDataLoaded || g_transition.iwrecCur <= 0 || !FIsRcCar3(vehicle)) return 0;
     const auto* entry = FindVehicleAppearance(world, vehicle);
@@ -686,8 +688,12 @@ float PlayVehicleDoor(SW* world, LO* vehicle, std::string_view hingeName, bool o
     // Freeze the accepted segment so a reload cannot teleport the hinge or
     // desynchronize the animation and entry wait during a reversal.
     const float to = open ? swing : 0.f;
-    motion = {g_clock.t, from, to, duration * std::min(1.f, std::abs(to - from) / swing)};
-    return motion.seconds;
+    // Let the actor take the handle before a closed door begins to swing.
+    // Never hold a partially open door when a transaction is interrupted.
+    const bool staged = data.authoredSize.reserveDoor;
+    const float lead = staged && open && from == 0.f ? std::min(.23f, gripSeconds * .23f) : 0.f;
+    motion = {g_clock.t + lead, from, to, duration * std::min(1.f, std::abs(to - from) / swing), staged};
+    return lead + motion.seconds;
 }
 
 bool StartModVehicleAppearancePlaytest(SW* world, std::string& error)
@@ -887,7 +893,7 @@ bool FReadModVehicleSpawnSource(ModVehicleSpawnSource&, std::string&, bool) { re
 bool FModVehicleAppearanceFits(const ModVehicleSpawnSource&, LO*) { return false; }
 bool FModVehicleMountTransform(const ModVehicleSpawnSource&, LO*, std::string_view, glm::mat4&) { return false; }
 bool FModVehicleDoorMountTransform(const ModVehicleSpawnSource&, LO*, std::string_view, std::string_view, glm::mat4&) { return false; }
-float PlayVehicleDoor(SW*, LO*, std::string_view, bool) { return 0; }
+float PlayVehicleDoor(SW*, LO*, std::string_view, bool, float) { return 0; }
 ModVehicleAppearanceDrawScope::ModVehicleAppearanceDrawScope(SCENE& scene, const std::vector<ALO*>&, SW*) : m_scene(scene) {}
 ModVehicleAppearanceDrawScope::~ModVehicleAppearanceDrawScope() = default;
 #endif

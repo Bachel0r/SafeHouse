@@ -580,7 +580,7 @@ void StartDoorReach(SW* world, LO* player)
 {
     s_spawn.walkingToDoor = false;
     const float reach = BeginModVehicleDoorReach(world, s_spawn.source, s_spawn.car, player);
-    const float wait = std::max(reach, PlayVehicleDoor(world, s_spawn.car, "left_door_hinge", true));
+    const float wait = std::max(reach, PlayVehicleDoor(world, s_spawn.car, "left_door_hinge", true, reach));
     if (wait <= 0)
     {
         s_spawn.approaching = nullptr;
