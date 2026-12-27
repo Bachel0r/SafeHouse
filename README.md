@@ -57,6 +57,7 @@ Open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the g
 | What you want to do | Where to start |
 | --- | --- |
 | Make your first mod | [Install Studio on Windows x64](downloads/slyforge-sdk/Studio.md), open a sample and press **F5** to playtest using your own game files. |
+| Build a car | [Explore the Canal Coupé GT in 3D](https://mr-shakos.github.io/SafeHouse/slyforge/garage/), [compare its headlights in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/garage/#road) or [get the Blender file, Studio project and matching Windows preview](downloads/slyforge-sdk/samples/canal-coupe-gt/). |
 | Design a level or gadget | [Draw patrols and edit lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) or [edit Astra’s model, animation and effects](downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md) with the included tools. |
 | Write a shader | [Try GLSL in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), open [Studio Look](downloads/slyforge-sdk/samples/shader-studio/README.md) or [compare POM and PBR in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/#materials). |
 | Write a C++ mod | Follow [Harbor Light](downloads/slyforge-sdk/guide/Harbor-Light.md), then [search the API and browse the headers](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/#headers). |

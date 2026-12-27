@@ -12,6 +12,8 @@ SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the
 
 ## Downloads
 
+**Canal Coupé GT** · [Try the interactive garage](https://mr-shakos.github.io/SafeHouse/slyforge/garage/) or [get the mod, editable Studio project and Blender source](samples/canal-coupe-gt/). The four headlights and revised driving contacts use the [GT preview for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-canal-gt-1.0.0). This additional project ships separately from the six Studio examples.
+
 **[SafeHouse for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/latest)** · Choose **Setup.exe** for an installation or **Portable.zip** for a separate folder. Import your own Sly 3 disc. You only need Studio if you want to edit a mod.
 
 | I want to… | Choose a download |
