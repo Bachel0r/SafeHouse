@@ -145,6 +145,13 @@ vec2 SfReliefUV(vec2 uv,vec3 viewDir,vec2 depthUV) {
     vec2 shift=viewDir.xy*depthUV/max(.14,viewDir.z);
     if(dot(shift,shift)<1e-10)return uv;
     float steps=ceil(mix(46.,17.,clamp(viewDir.z,0.,1.)));
+    if (vSfParams.w<0.) {
+        // On shallow details many steps revisit the same bilinear footprint.
+        // Keep two samples per crossed texel up to the original ray budget.
+        // All rays still receive five rounds of binary refinement.
+        vec2 travel=abs(shift)/vSfLayout.xy;
+        steps=min(steps,ceil(4.+max(travel.x,travel.y)));
+    }
     float lo=0., hi=1.;
     // Intersect the actual upper surface. A binary refinement suppresses
     // step bands on deep grout and at an oblique camera angle.
@@ -216,14 +223,14 @@ vec4 SfPairedSurface() {
     }
     vec2 coord=SfReliefUV(vUv,eye,depthUV);
     vec2 uv=SfPaletteTile(coord);
-    vec4 normalHeight=SfSample(uv+vec2(.5,0.));
-    vec3 orm=SfSample(uv+vec2(0.,.5)).rgb;
     bool added=vSfParams.z>=.5;
     vec3 pigment=SfSample(uv+(added?vec2(.5):vec2(0.))).rgb;
     vec3 color=clamp(pigment*vColor.rgb*vSfLayout.w,0.,1.);
     vec3 unlit=color;
     float pbr=SfPbrWeight();
-    if(pbr<=0.) return vec4(color*255.,vColor.a);
+    if(pbr<=0. || fade<=0.) return vec4(color*255.,vColor.a);
+    vec4 normalHeight=SfSample(uv+vec2(.5,0.));
+    vec3 orm=SfSample(uv+vec2(0.,.5)).rgb;
     vec3 bump=normalHeight.xyz*2.-1.;
     bump.y=-bump.y;
     vec3 mapped=SfUnit(vec3(bump.xy*SfNormalWeight()*fade,max(.12,bump.z)));
