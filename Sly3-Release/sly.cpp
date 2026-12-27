@@ -1537,7 +1537,15 @@ void UpdateSlyTransitions(SLY* p)
         bool fFall = false;
         switch (jtsOld)
         {
-        case Interact: fFall = !(p->n4C8 == 12 || (p->n4C8 < 5 && (p->n4C8 >= 3 || p->n4C8 == 1))); break;
+        case Interact:
+            fFall = !(p->n4C8 == 12 || (p->n4C8 < 5 && (p->n4C8 >= 3 || p->n4C8 == 1)));
+            // A scripted entry skips the step-in clip. Its first floor contact
+            // can arrive after the usual 0.1 s (v_interpol starts 13 units up).
+            // Only allow the initial settling, never a later drop under cover.
+            if (p->n4C8 == 8 && p->tFloor == p->inter.tBegin &&
+                g_clock.t - p->inter.tBegin < 0.25f && IdActorRunCmd3(p) == 0x35)
+                fFall = false;
+            break;
         case Attack: fFall = sly3::FCombo3DefMoves(p); break;   // (TODO(player): or Sly 3's JT +0x10F8, whose writer is not found)
         case Stand: case Run: case Walk: case Target: case Sneak: case Pickpocket: case Throw: fFall = true; break;
         default: break;
