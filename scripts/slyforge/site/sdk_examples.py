@@ -87,6 +87,18 @@ void handlePlacement(const slyforge::behavior::VehicleFrame& in) {
            'Tune the camera and door swing', 'Stel de camera en de portierbeweging af')
     sample('ui', arena, 'void draw()', '}',
            'Draw two health bars in NPC Arena', 'Teken twee levensbalken in NPC Arena')
+    fragment('plot', 'Draw a route and its endpoint on the active chart',
+             'Teken een route en het eindpunt op de actieve zeekaart', """
+#include <sly/plot.h>
+
+int drawRoute() {
+    sly::atlas::Plot plot{};
+    if (!plot.line(100, 120, 180, 160, 3, 0xffffffffu) ||
+        !plot.circle(180, 160, 6, 0, 0xffc040ffu))
+        return SLY_E_LIMIT;
+    return plot.submit();
+}
+""")
     guide('document', 'Hud-documents', 'static constexpr lang::Translation',
           'Translate a gauge and manage focus', 'Vertaal een meter en beheer de focus')
     sample('panel', astra, 'if (in.header.phase == Presentation)', '    }',
@@ -101,6 +113,57 @@ void handlePlacement(const slyforge::behavior::VehicleFrame& in) {
           'Registreer een level en reis tussen zones')
     guide('level', 'Levels', 'int raisePlatform(', 'Raise a platform with a terrain patch',
           'Verhoog een platform met een terreinwijziging')
+    fragment('atlas', 'Queue a prepared map and confirm the ticket on a later update',
+             'Vraag een voorbereide kaart aan en controleer het ticket bij een volgende update', """
+#include <sly/atlas.h>
+
+int startMap(const sly::atlas::Map& plan, sly::command::Ticket& pending) {
+    return sly::atlas::mount(plan, pending);
+}
+
+int checkMap(sly::command::Ticket pending, int& status, sly::atlas::Handle& map) {
+    const int rc = sly::command::getResult(pending, status);
+    if (rc == SLY_OK && status == SLY_OK) map = pending;
+    return rc;
+}
+""")
+    fragment('atlas', 'Check that a mounted map has loaded a region',
+             'Controleer of de actieve kaart een regio heeft geladen', """
+#include <sly/atlas.h>
+
+bool regionReady(sly::atlas::Handle map, unsigned index) {
+    if (index >= sly::atlas::Capacity) return false;
+    sly::atlas::State state{};
+    if (sly::atlas::inspect(map, state) != SLY_OK) return false;
+    return (state.ready & (1u << index)) != 0;
+}
+""")
+    fragment('ship', 'Check the helm and request docking once',
+             'Controleer het roer en dien één verzoek tot aanmeren in', """
+#include <sly/ship.h>
+
+int approachPort(unsigned long long map, sly::command::Ticket& ticket) {
+    sly::ship::State state{};
+    const int rc = sly::ship::inspect(map, state);
+    if (rc != SLY_OK) return rc;
+    if (state.mode != 2 || state.phase || !state.nearHelm || !state.slot)
+        return SLY_E_NOT_READY;
+    return sly::ship::dock(map, false, ticket);
+}
+""")
+    fragment('ship', 'Read port-side hull strength only when the maximum is known',
+             'Lees de rompsterkte aan bakboord als het maximum bekend is', """
+#include <sly/ship.h>
+
+bool portHull(unsigned long long map, float& fraction) {
+    sly::ship::State state{};
+    if (sly::ship::inspect(map, state) != SLY_OK) return false;
+    const auto side = sly::ship::Side::Port;
+    if (state.maxHull[side] <= 0) return false;
+    fraction = float(state.hull[side]) / state.maxHull[side];
+    return true;
+}
+""")
     fragment('spatial', 'Check for a surface up to eight metres below a point',
              'Zoek een oppervlak tot acht meter onder een punt', """
 #include <sly/spatial.h>

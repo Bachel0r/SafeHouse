@@ -1,4 +1,4 @@
-"""Build the offline SlyForge reference from a checked-out downloads/slyforge-sdk tree."""
+"""Build the offline SlyForge reference from the Guest Kit, guides and samples."""
 
 import argparse
 import json
@@ -11,6 +11,10 @@ from sdk_symbols import symbols
 from sdk_notes import annotate
 from sdk_api_nl import DESCRIPTIONS
 from sdk_limits_nl import LIMITS, SHARED
+
+
+SDK_ROOT = 'downloads/slyforge-sdk'
+INCLUDE_ROOT = 'tools/SlyForgeSDK/guest/include'
 
 
 def read(file):
@@ -92,12 +96,30 @@ def includes(name, source):
             yield operand
 
 
+def inventory(root):
+    return {f.relative_to(root).as_posix() for f in root.rglob('*') if f.is_file()}
+
+
+def check_mirror(sdk, include, files):
+    """The samples carry a subset. Never merge a different version into the kit."""
+    mirror = sdk / 'samples/sdk/include'
+    copies = inventory(mirror)
+    if not copies:
+        raise ValueError(f'Missing sample headers in {SDK_ROOT}/samples/sdk/include')
+    if copies - files:
+        raise ValueError(f'Sample files missing from the Guest Kit: {sorted(copies - files)}')
+    changed = [name for name in sorted(copies) if read(mirror / name) != read(include / name)]
+    if changed:
+        raise ValueError(f'Sample and Guest Kit sources disagree: {changed}')
+
+
 def build(sdk, revision):
     if not re.fullmatch('[a-f0-9]{7,40}', revision):
         raise ValueError('Supply the hexadecimal Git revision of the checked-out sources')
-    include = sdk / 'samples/sdk/include'
-    files = {f.relative_to(include).as_posix() for f in include.rglob('*') if f.is_file()}
+    include = sdk.resolve().parent.parent / INCLUDE_ROOT
+    files = inventory(include)
     same_keys('Shipped include files and header notes', files, map(path, HEADERS))
+    check_mirror(sdk, include, files)
     cards = examples(sdk)
     same_keys('Examples', cards, HEADERS)
     same_keys('Group IDs', (v['group'] for v in HEADERS.values()), (g['id'] for g in GROUPS))
@@ -126,7 +148,7 @@ def build(sdk, revision):
                  symbols=sum(len(h['symbols']) for h in entries),
                  api=len(api), headerApi=sum(bool(entry['header']) for entry in api),
                  examples=sum(len(h['examples']) for h in entries))
-    return dict(schema=1, revision=revision, root='downloads/slyforge-sdk', stats=stats,
+    return dict(schema=1, revision=revision, root=SDK_ROOT, includeRoot=INCLUDE_ROOT, stats=stats,
                 groups=GROUPS, headers=entries, api=api)
 
 
@@ -150,8 +172,9 @@ def main():
         if not args.output.is_file() or args.output.read_bytes() != payload:
             parser.error('Reference is missing or out of date')
     else:
-        if args.output.suffix.lower() != '.json' or args.sdk.resolve() in args.output.resolve().parents:
-            parser.error('Choose an output JSON outside the input SDK directory')
+        roots = (args.sdk.resolve(), args.sdk.resolve().parent.parent / INCLUDE_ROOT)
+        if args.output.suffix.lower() != '.json' or any(p in args.output.resolve().parents for p in roots):
+            parser.error('Choose an output JSON outside the input SDK and Guest Kit headers')
         args.output.write_bytes(payload)
     print(json.dumps(data['stats']))
 

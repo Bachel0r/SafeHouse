@@ -17,11 +17,11 @@ GROUPS = [
           'Read a request from the game and build the reply for its role and phase.',
           'Lees het verzoek van het spel en kies het antwoord voor de juiste rol en fase.'),
     group('ui', 'HUD and menus', 'HUD en menu’s',
-          'Draw a frame, translate labels or design a vehicle card. Each interface has its own limits.',
-          'Teken een HUD, vertaal labels of ontwerp een voertuigkaart. Elk onderdeel heeft eigen limieten.'),
+          'Draw a HUD or sea chart, translate labels or design a vehicle card.',
+          'Teken een HUD of zeekaart, vertaal labels of ontwerp een voertuigkaart.'),
     group('world', 'World and movement', 'Wereld en beweging',
-          'Load a level, inspect nearby geometry and place objects in world space.',
-          'Laad een level, onderzoek de omgeving en plaats objecten met wereldcoördinaten.'),
+          'Load a level, place objects, connect islands and steer a ship.',
+          'Laad een level, plaats objecten, verbind eilanden en bestuur een schip.'),
     group('render', 'Models and effects', 'Modellen en effecten',
           'Animate a model, bind materials and check what the renderer can draw.',
           'Animeer een model, koppel materialen en controleer wat de renderer ondersteunt.'),
@@ -38,9 +38,12 @@ def path(name):
     return 'sly/' + name + ('' if '.' in name else '.h')
 
 
-def header(group_id, guide, related, en, nl, summary, samenvatting, usage, uitleg):
-    return dict(group=group_id, guide=f'guide/{guide}.md', related=[path(k) for k in related.split()],
+def header(group_id, guide, related, en, nl, summary, samenvatting, usage, uitleg, *, limits=None):
+    item = dict(group=group_id, guide=f'guide/{guide}.md', related=[path(k) for k in related.split()],
                 title=text(en, nl), summary=text(summary, samenvatting), usage=text(usage, uitleg))
+    if limits:
+        item['limits'] = limits
+    return item
 
 
 HEADERS = {
@@ -116,12 +119,21 @@ HEADERS = {
         'Bestuur een vliegend of drijvend testobject en laat de speler eventueel over het dek lopen.',
         'Check supportsObject at Register. Local positions use metres with Y up. On water keep up at zero. Only send DeckResult after negotiating DefineDeck and copy the header into motion.header.',
         'Controleer supportsObject bij Register. Lokale posities staan in meters met Y omhoog. Houd up op nul in het water. Stuur DeckResult alleen na het afspreken van DefineDeck en kopieer de header naar motion.header.'),
-    'ui': header('ui', 'Hud-documents', 'document panel commands',
+    'ui': header('ui', 'Hud-documents', 'document panel commands plot',
         'Canvas and menu input', 'Canvas en menu-invoer',
         'Draw labels, meters and mapped buttons in a standalone mod.',
         'Teken labels, meters en toegewezen knoppen in een zelfstandige mod.',
         'Reset the 640 × 448 canvas on each update and check the return value of each draw call. Use at most 32 items. Call input and submit at most once each per update. Renew modal focus while the menu stays open.',
         'Wis het canvas van 640 × 448 bij elke update en controleer elke tekenopdracht. Gebruik hoogstens 32 elementen. Roep input en submit elk maximaal één keer per update aan. Vernieuw de focus zolang het menu openstaat.'),
+    'plot': header('ui', 'Mod-assets', 'atlas ship assets ui',
+        'Sea chart on the HUD', 'Zeekaart op de HUD',
+        'Draw a route, markers and PNG tiles on a 640 × 448 chart. The game keeps the chart until you replace it or unmount the map.',
+        'Teken een route, markeringen en PNG-tegels op een kaart van 640 × 448 pixels. De kaart blijft zichtbaar tot je haar vervangt of de atlas ontkoppelt.',
+        'Start with an empty Plot. Check each drawing call before submit. To clear the displayed chart, call reset and submit the empty plot.',
+        'Begin met een lege Plot. Controleer elke tekenopdracht vóór submit. Wis de getoonde kaart met reset gevolgd door submit op de lege Plot.',
+        limits=text(
+            'Use a HUD mod with its own mounted atlas, hud.write and ui.draw. Draw up to 62 marks within the chart using nonzero alpha. One image and one sprite sheet can share a plot. Loading PNGs requires assets.read and assets.write. Each image is at most 1024 × 1024 pixels.',
+            'Gebruik een HUD-mod met een eigen actieve atlas, hud.write en ui.draw. Teken maximaal 62 markeringen binnen de kaart met een alfawaarde boven nul. Eén afbeelding en één tegelblad passen samen in een Plot. PNG’s laden vereist assets.read en assets.write. Elke afbeelding is maximaal 1024 × 1024 pixels.')),
     'document': header('ui', 'Hud-documents', 'ui commands',
         'Translated HUD documents', 'Vertaalde HUD-documenten',
         'Update widgets by ID, resolve localized labels and manage menu focus.',
@@ -152,12 +164,30 @@ HEADERS = {
         'Teken het pictogram van een vaardigheid in lagen en stel het deeltjesspoor in.',
         'Check SupportsStyle during Register before adding DefineStyle. Reply once to Appearance. Use 3–7 points per polygon and at most 20 layers. A zero trail lifetime disables particles.',
         'Controleer SupportsStyle bij Register voordat je DefineStyle toevoegt. Beantwoord Appearance één keer. Gebruik 3–7 punten per veelhoek en maximaal 20 lagen. Een levensduur van nul schakelt het deeltjesspoor uit.'),
-    'level': header('world', 'Levels', 'scene spatial gameplay',
+    'level': header('world', 'Levels', 'scene spatial gameplay atlas',
         'Custom levels and terrain', 'Eigen levels en terrein',
         'Register a level, load zones, connect portals and save a checkpoint.',
         'Registreer een level, laad zones, verbind portalen en bewaar een controlepunt.',
         'Keep the confirmed registration ticket. Use zero-based indices for spawns and portals. Check the current zone revision with inspect before submitting a 6 × 6 terrain patch. X changes fastest.',
         'Bewaar het bevestigde registratieticket. Nummer startpunten en portalen vanaf nul. Controleer met inspect de huidige zoneversie voordat je een terrein van 6 × 6 cellen bijwerkt. X loopt het snelst op.'),
+    'atlas': header('world', 'Runtime-API', 'ship plot commands assets level',
+        'Islands, harbours and patrols', 'Eilanden, havens en patrouilles',
+        'Stream scenery and collision from local levels into one world. Actors and missions stay in their source level.',
+        'Laad landschap en botsingsvormen uit lokale levels in één wereld. Personages en missies blijven in hun eigen level.',
+        'Mount the map in its base world. Poll command::getResult on a later update. Keep the successful ticket as the map handle. Check the edition before choosing material IDs. Use metres for regions, centimetres for harbours and Z for height.',
+        'Koppel de kaart aan de actieve basiswereld. Roep bij een volgende update command::getResult aan. Bewaar het geslaagde ticket als kaarthandle. Controleer de editie voordat je materiaal-ID’s kiest. Gebruik meters voor regio’s, centimeters voor havens en Z voor hoogte.',
+        limits=text(
+            'One active map with 1–8 distinct regions. Requires world.read, player.read, entity.read, level.write and physics.write. Version 4 voyages also require p_at_sea, player.write, save.read and save.write. Queue one request at a time.',
+            'Eén actieve kaart met 1–8 verschillende regio’s. Vereist world.read, player.read, entity.read, level.write en physics.write. Zeereizen met versie 4 vereisen ook p_at_sea, player.write, save.read en save.write. Zet telkens één verzoek in de wachtrij.')),
+    'ship': header('world', 'Runtime-API', 'atlas plot commands',
+        'Helm, docking and repairs', 'Roer, aanmeren en herstellen',
+        'Read the ship’s position and hull condition, take the helm, change captain or approach a loaded port.',
+        'Lees de positie en de staat van de romp uit, neem het roer, wissel van kapitein of nader een geladen haven.',
+        'Pass your confirmed atlas handle to inspect. Check mode, phase, nearHelm and slot before docking. Positions use cm, velocity uses cm/s and distance to the berth uses metres. Poll each control ticket on a later update.',
+        'Geef de bevestigde kaarthandle aan inspect. Controleer mode, phase, nearHelm en slot voordat je aanmeert. Posities staan in cm, snelheid in cm/s en afstand tot de ligplaats in meters. Controleer het ticket van elke opdracht bij een volgende update.',
+        limits=text(
+            'Use the active map owned by this mod and its atlas permissions. Control requests also require player.write. Changing patrol reaction time requires ai.write. Slot 0 means no available approach. Port numbers start at 1.',
+            'Gebruik de actieve kaart van deze mod en de bijbehorende atlasrechten. Besturing vereist ook player.write. De reactietijd van patrouilles wijzigen vereist ai.write. Slot 0 betekent dat je geen haven kunt naderen. Havennummers beginnen bij 1.')),
     'spatial': header('world', 'Gameplay', 'movement scene gameplay',
         'Collision and navigation', 'Botsingen en navigatie',
         'Cast a ray, check overlapping geometry, measure water depth or find a walkable path.',

@@ -5,6 +5,90 @@ from sdk_headers import text
 
 # Keyed by fully scoped names. Match only functions without a catalog binding.
 NOTES = {
+    'sly::atlas::mount(const Map& data, command::Ticket& ticket)': text(
+        'Queue a version 1–4 map without patrols. Use local level codes distinct from base. Give each region a streaming radius of 100–5000 metres.',
+        'Vraag een kaart van versie 1–4 zonder patrouilles aan. Gebruik lokale levelcodes die verschillen van base. Stel per regio een laadstraal van 100–5000 meter in.'),
+    'sly::atlas::mountWithPatrols': text(
+        'Request 1–16 patrol loops on a version 4 map with ai.write. After the map ticket succeeds, register a Patrol for each loop.',
+        'Vraag met ai.write 1–16 patrouilleroutes aan op een kaart van versie 4. Registreer voor elke route een Patrol zodra de kaart actief is.'),
+    'sly::atlas::mount(const Patrol& route, command::Ticket& ticket)': text(
+        'Set owner to the map handle. Fill a zero-based slot once with 3–32 points in world metres. Leave at least 12 metres between neighbours, including the last and first points.',
+        'Zet owner op de kaarthandle. Vul elk slot vanaf nul één keer met 3–32 punten in wereldmeters. Houd minstens 12 meter tussen opeenvolgende punten, ook tussen het laatste en het eerste.'),
+    'sly::atlas::mount(const HarbourModels& models, command::Ticket& ticket)': text(
+        'With assets.read and assets.write, bind at least one loaded GLB after mounting a version 4 map and before the first harbour. Zero keeps a slot’s default model.',
+        'Koppel met assets.read en assets.write minstens één geladen GLB na het activeren van een kaart van versie 4 en vóór de eerste haven. Nul behoudt het standaardmodel van een slot.'),
+    'sly::atlas::mount(const HarbourSurfaces& surfaces, command::Ticket& ticket)': text(
+        'Bind the models and finishes together once. Set rampSectionCm to 0 for one span or 100–2000 for repeating sections. Set wetBandCm to 0–500. A zero tint preserves the original colour.',
+        'Koppel modellen en afwerking in één keer. Zet rampSectionCm op 0 voor één overspanning of op 100–2000 voor herhaalde delen. Kies 0–500 voor wetBandCm. Een tint van nul behoudt de oorspronkelijke kleur.'),
+    'sly::atlas::mount(const LinkedHarbour& port, command::Ticket& ticket)': text(
+        'On version 4, submit the harbour and its passage together. Set passage.level to the matching chapter’s _intro level. The tunnel axis points forward from its mouth.',
+        'Stuur bij versie 4 de haven en de doorgang samen in. Zet passage.level op het _intro-level van hetzelfde hoofdstuk. De tunnelas wijst vooruit vanaf de ingang.'),
+    'sly::atlas::mount(const Harbour& port, command::Ticket& ticket)': text(
+        'From version 3, submit one layout per zero-based region slot with at most 40 pieces. Set owner to the map handle. Leave halfWidth at zero to preserve the terrain.',
+        'Stuur vanaf versie 3 per regio één ontwerp met maximaal 40 onderdelen in. Nummer de regio’s vanaf nul. Zet owner op de kaarthandle. Laat halfWidth op nul om het terrein te behouden.'),
+    'sly::atlas::inspect': text(
+        'Read the loading, ready and failed masks after SLY_OK. Bit i describes regions[i]. The meshes and colliders arrays give counts for the same index.',
+        'Lees na SLY_OK de bitmaskers loading, ready en failed. Bit i hoort bij regions[i]. Lees de aantallen in meshes en colliders op dezelfde index.'),
+    'sly::atlas::edition': text(
+        'Use local IDs only after SLY_OK and a known Edition value. Older hosts can reject this request. Skip edition-specific changes if the result is unknown.',
+        'Gebruik lokale ID’s pas na SLY_OK en een bekende waarde van Edition. Oudere hosts kunnen het verzoek weigeren. Sla editiegebonden wijzigingen over bij een onbekende uitkomst.'),
+    'sly::atlas::unmount': text(
+        'Request removal with the active map handle. Keep the new ticket separate. Once it succeeds, discard the old handle and chart.',
+        'Vraag ontkoppeling aan met de actieve kaarthandle. Bewaar het nieuwe ticket apart. Verwijder na succes de oude handle en zeekaart uit je modstatus.'),
+    'sly::atlas::Plot::reset': text(
+        'Clear the local count, reserved field and both image handles. The screen changes only after the next accepted submission.',
+        'Wis lokaal de teller, het gereserveerde veld en beide afbeeldingshandles. Het scherm verandert zodra de host de volgende tekenopdracht verwerkt.'),
+    'sly::atlas::Plot::add': text(
+        'Append one raw mark. A full buffer returns false. Use the shape helpers to encode the other fields. The host checks coordinates and colour on submission.',
+        'Voeg één markering toe. Een volle buffer geeft false terug. Laat de vormfuncties de overige velden invullen. De host controleert coördinaten en kleur bij het indienen.'),
+    'sly::atlas::Plot::image': text(
+        'Place one loaded image by handle. Use positive width and height in pixels. Keep the whole rectangle within the chart.',
+        'Plaats één geladen afbeelding via de handle. Gebruik een positieve breedte en hoogte in pixels. Houd de volledige rechthoek binnen de kaart.'),
+    'sly::atlas::Plot::sprite': text(
+        'Pick a frame from one shared PNG sheet with 1–8 columns and 1–8 rows. Frame 0 is at the top left. Count across each row.',
+        'Kies een tegel uit één gedeeld PNG-tegelblad met 1–8 kolommen en 1–8 rijen. Tegel 0 staat linksboven. Tel per rij van links naar rechts.'),
+    'sly::atlas::Plot::rect': text(
+        'Fill a rectangle from its top left corner. Use positive dimensions and an RGBA colour with a nonzero low byte.',
+        'Vul een rechthoek vanaf de linkerbovenhoek. Gebruik positieve afmetingen en een RGBA-kleur waarvan de laagste byte boven nul ligt.'),
+    'sly::atlas::Plot::line': text(
+        'Connect (x, y) to (u, v) with a stroke 1–48 pixels wide. Both endpoints must lie on the chart.',
+        'Teken een lijn van (x, y) naar (u, v) met een breedte van 1–48 pixels. Beide eindpunten moeten binnen de kaart liggen.'),
+    'sly::atlas::Plot::circle': text(
+        'Use a radius of 1–224 pixels. Width 0 fills the disc. A positive width up to the radius draws a ring.',
+        'Gebruik een straal van 1–224 pixels. Breedte 0 vult de cirkel. Een positieve breedte tot de straal tekent een ring.'),
+    'sly::atlas::Plot::tri': text(
+        'Fill a triangle using three chart points (x, y), (u, v) and (a, b). All three vertices must fit inside the chart.',
+        'Vul een driehoek met de kaartpunten (x, y), (u, v) en (a, b). Alle drie de hoekpunten moeten binnen de kaart liggen.'),
+    'sly::atlas::Plot::submit': text(
+        'Queue the current marks for this mod’s active map. Check the return code. This helper keeps its ticket local, so SLY_OK only confirms queuing.',
+        'Stuur de markeringen naar de actieve kaart van deze mod. Controleer de retourcode. Het ticket blijft lokaal in deze functie. SLY_OK bevestigt alleen dat de opdracht in de wachtrij staat.'),
+    'sly::ship::setHandling': text(
+        'Set free sailing speed to 4–30 m/s and reverse speed to 0–10 m/s. Submit once per map. Leave reaction at 1 without ai.write.',
+        'Stel de vrije vaarsnelheid in op 4–30 m/s vooruit en 0–10 m/s achteruit. Dien dit eenmaal per kaart in. Laat reaction op 1 zonder ai.write.'),
+    'sly::ship::inspect': text(
+        'Check mode before reading phase. In mode 5, phase 1 means a menu is open. The 120-byte fallback leaves hull and maxHull at zero. Check maxHull before computing a fraction.',
+        'Controleer mode vóór phase. In modus 5 betekent fase 1 dat een menu openstaat. Bij de terugval op 120 bytes blijven hull en maxHull nul. Controleer maxHull voordat je deelt.'),
+    'sly::ship::broadside': text(
+        'Request one salvo from ready guns on Port or Starboard while sailing. Wait until the ship has finished its departure or approach.',
+        'Vraag tijdens het varen één salvo aan van de geladen kanonnen aan bakboord (Port) of stuurboord (Starboard). Wacht tot het vertrek of de nadering voorbij is.'),
+    'sly::ship::repair': text(
+        'On an anchored deck, repair the weaker side by up to 20% of its maximum hull points. Wait at least one second between repairs.',
+        'Herstel op een voor anker liggend schip de zwakste kant met maximaal 20% van de maximale rompsterkte. Wacht minstens één seconde tussen herstellingen.'),
+    'sly::ship::walk': text(
+        'Pass true to walk on deck. Pass false on entry to take the helm. After walking away, return to the wheel before requesting control again.',
+        'Geef true mee om op het dek te lopen en false om bij de start het roer te nemen. Loop na een wandeling terug naar het stuurwiel voor je de besturing hervat.'),
+    'sly::ship::anchorAndWalk': text(
+        'Drop anchor before the crossing starts. Pass true for reserveRepair to reserve Triangle on a damaged deck. At the wheel, call walk with false to resume sailing.',
+        'Laat het anker vallen vóór de oversteek begint. Zet reserveRepair op true om Driehoek op een beschadigd dek voor herstel te reserveren. Roep bij het stuurwiel walk met false aan om verder te varen.'),
+    'sly::ship::enterSafehouse': text(
+        'Open the ship’s safehouse near the wheel, outside an approach or departure. Close menus first. Back returns to the deck.',
+        'Open de schuilplaats bij het stuurwiel, buiten een nadering of vertrek. Sluit eerst de menu’s. Met Terug ga je weer naar het dek.'),
+    'sly::ship::chooseCaptain': text(
+        'At the helm, select an available crew member with OID 24–26. Check bit (oid − 24) in crewMask. Wait until the approach or departure ends.',
+        'Kies aan het roer een beschikbaar bemanningslid met OID 24–26. Controleer bit (oid − 24) in crewMask. Wacht tot de nadering of het vertrek voorbij is.'),
+    'sly::ship::dock': text(
+        'Pass false at the helm to approach the nearest eligible loaded port. Pass true to cancel only during phase 1, before the crossing starts.',
+        'Geef aan het roer false mee om de dichtstbijzijnde beschikbare, geladen haven te naderen. Annuleer met true uitsluitend in fase 1, vóór de oversteek begint.'),
     'sly::command::request': text(
         'Packs the input size and a ticket-sized output for sly_mod_command. Use a typed wrapper to select its opcode.',
         'Geeft de invoergrootte en ruimte voor een ticket door aan sly_mod_command. Laat een getypeerde functie de opdrachtcode kiezen.'),
@@ -130,6 +214,9 @@ def annotate(headers):
                     symbol['kind'] not in ('function', 'method', 'constructor')):
                 continue
             key = symbol['qualified']
+            if key == 'sly::atlas::mount':
+                # The six overloads accept different data and impose different limits.
+                key += symbol['signature'][symbol['signature'].index('('):]
             if key not in remaining:
                 raise ValueError(f'No unique source note for {key} in {header["path"]}')
             symbol['note'] = NOTES[key]

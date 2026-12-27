@@ -123,6 +123,7 @@ class Index:
 
         def scope_body(start, end, scope='', parent=''):
             access = 'private' if parent == 'class' else 'public'
+            attached_types = {}
             while start < end:
                 key = words[start]
                 if key == ';':
@@ -184,6 +185,10 @@ class Index:
                                      line(left), line(right-1), access)
                     else:
                         scope_body(i + 1, last, child, kind)
+                        # A member can follow the type definition directly, as in
+                        # struct Point { int x,y; } points[MaxWaypoints].
+                        if parent and key != 'typedef' and next_ < end and words[next_] != ';':
+                            attached_types[next_] = start
                 elif fn is not None:
                     # Constructor initializer lists are implementation details.
                     j = mates[fn] + 1
@@ -206,10 +211,12 @@ class Index:
                     self.add(scope, name, 'alias', span(start, i), line(start), line(last), access)
                 else:
                     kind = 'field' if parent else 'constant' if 'constexpr' in words[start:i] else 'variable'
+                    declaration = attached_types.get(start, start)
                     for left, right in separated(start, i):
                         # Type specifiers belong to the first declarator.
                         until = next((k for k in range(left, right) if words[k] in ('=', '[', '{')), right)
-                        self.add(scope, words[until-1], kind, span(start, i), line(left), line(last), access)
+                        self.add(scope, words[until-1], kind, span(declaration, i),
+                                 line(declaration), line(last), access)
                 start = next_
         scope_body(0, len(tokens))
 

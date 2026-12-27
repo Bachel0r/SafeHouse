@@ -8,15 +8,16 @@ import re
 import unittest
 from unittest.mock import patch
 
-from export_sdk import build, encode, read
+from export_sdk import build, check_mirror, encode, read
 from sdk_symbols import symbols
 
 
 # This identifies the snapshot for which the coverage assertions were written.
 # Specify --revision when checking the JSON output for another source commit.
-REVISION = '2d6095d2634cb5c2a6276530c594df369c42fcdd'
+REVISION = '7efe07b2c6ee8760a3eb3e0a2af22b30e7129031'
 SDK = Path('downloads/slyforge-sdk')
 REFERENCE = None
+VOYAGE = {'sly/atlas.h', 'sly/plot.h', 'sly/ship.h'}
 
 
 def numbers(s, dutch):
@@ -48,8 +49,9 @@ class ReferenceTest(unittest.TestCase):
 
     def test_counts(self):
         self.assertEqual(self.data['stats'], dict(
-            files=35, headers=33, publicHeaders=31, detailHeaders=2,
-            symbols=1641, api=238, headerApi=204, examples=44))
+            files=38, headers=36, publicHeaders=34, detailHeaders=2,
+            symbols=1856, api=238, headerApi=204, examples=49))
+        self.assertEqual(44, len({e['code'] for h in self.headers.values() for e in h['examples']}))
         self.assertEqual(Counter(a['type'] for a in self.api.values()),
                          {'helper':180, 'export':5, 'import':19, 'ipc':28, 'cli':6})
         self.assertEqual(218, sum(len(a['lines']) for a in self.api.values()))
@@ -66,7 +68,7 @@ class ReferenceTest(unittest.TestCase):
     def test_privacy_and_paths(self):
         payload = encode(self.data).decode('utf-8')
         self.assertNotRegex(payload, r'(?i)(?:\b[A-Z]:[/\\]|/Users/|/home/|/mnt/|/tmp/|file://)')
-        paths = []
+        paths = [self.data['root'], self.data['includeRoot']]
         for h in self.headers.values():
             paths.extend([h['path'], h['guide']] + h['related'] + h['includes'])
             paths.extend(e['path'] for e in h['examples'] if e['path'])
@@ -78,7 +80,11 @@ class ReferenceTest(unittest.TestCase):
             encode({'source': 'C:/Users/example/private'})
 
     def test_sources_and_navigation(self):
-        root = SDK / 'samples/sdk/include'
+        self.assertEqual(1, self.data['schema'])
+        self.assertEqual(REVISION, self.data['revision'])
+        self.assertEqual('downloads/slyforge-sdk', self.data['root'])
+        self.assertEqual('tools/SlyForgeSDK/guest/include', self.data['includeRoot'])
+        root = SDK.resolve().parent.parent / self.data['includeRoot']
         actual = {f.relative_to(root).as_posix() for f in root.rglob('*') if f.is_file()}
         self.assertEqual(actual, self.headers.keys())
         groups = {g['id'] for g in self.data['groups']}
@@ -97,6 +103,8 @@ class ReferenceTest(unittest.TestCase):
                 self.assertFalse((set(h['related']) | set(h['includes'])) - actual)
                 for key in ('title', 'summary', 'usage'):
                     self.bilingual(h[key])
+                if 'limits' in h:
+                    self.bilingual(h['limits'])
                 if h['kind'] == 'public':
                     self.assertEqual(h['include'], f'#include <{name}>')
                 elif h['kind'] == 'detail':
@@ -104,6 +112,86 @@ class ReferenceTest(unittest.TestCase):
                     self.assertTrue(all(s['access'] == 'internal' for s in h['symbols']))
                 else:
                     self.assertFalse(h['include'])
+
+    def test_sample_mirror(self):
+        root = SDK.resolve().parent.parent / self.data['includeRoot']
+        mirror = SDK / 'samples/sdk/include'
+        copies = {p.relative_to(mirror).as_posix() for p in mirror.rglob('*') if p.is_file()}
+        self.assertEqual(set(self.headers) - VOYAGE, copies)
+        for name in copies:
+            with self.subTest(path=name):
+                self.assertEqual(read(mirror / name), self.headers[name]['source'])
+        with patch('export_sdk.read', side_effect=lambda p: read(p) + (' ' if p == mirror / 'sly/sdk.h' else '')):
+            with self.assertRaisesRegex(ValueError, 'sources disagree.*sly/sdk.h'):
+                check_mirror(SDK, root, set(self.headers))
+        with self.assertRaisesRegex(ValueError, 'missing from the Guest Kit.*sly/sdk.h'):
+            check_mirror(SDK, root, set(self.headers) - {'sly/sdk.h'})
+
+    def test_voyage_overloads_and_limits(self):
+        expected = {
+            'sly/atlas.h': ('world', 135, 10, 10),
+            'sly/plot.h': ('ui', 25, 9, 1),
+            'sly/ship.h': ('world', 55, 9, 9),
+        }
+        for name, (group, count, callable_count, guarded) in expected.items():
+            h = self.headers[name]
+            with self.subTest(path=name):
+                self.assertEqual(group, h['group'])
+                self.assertEqual('public', h['kind'])
+                self.assertEqual(['sly/commands.h'], h['includes'])
+                self.assertFalse(h['api'])
+                self.assertEqual(count, len(h['symbols']))
+                calls = [s for s in h['symbols'] if s['kind'] in ('method', 'function')]
+                self.assertEqual(callable_count, len(calls))
+                self.assertEqual(guarded, sum(s['condition'] == '__wasm32__' for s in calls))
+                for item in [h['limits'], *(s['note'] for s in calls)]:
+                    self.bilingual(item)
+                    self.assertEqual(numbers(item['en'], False), numbers(item['nl'], True))
+                    grants = r'\b[a-z]+\.(?:read|write|draw)\b'
+                    self.assertEqual(set(re.findall(grants, item['en'])), set(re.findall(grants, item['nl'])))
+        atlas = self.headers['sly/atlas.h']['symbols']
+        overloads = [s for s in atlas if s['qualified'] == 'sly::atlas::mount']
+        self.assertEqual({'Map', 'Patrol', 'HarbourModels', 'HarbourSurfaces', 'LinkedHarbour', 'Harbour'},
+                         {re.search(r'mount\(const (\w+)&', s['signature'])[1] for s in overloads})
+        for locale in ('en', 'nl'):
+            self.assertEqual(6, len({s['note'][locale] for s in overloads}))
+        point = next(s for s in atlas if s['qualified'] == 'sly::atlas::Patrol::points')
+        self.assertEqual('struct Point { int x,y; } points[MaxWaypoints]', point['signature'])
+        self.assertEqual({'x', 'y'}, {s['name'] for s in atlas
+                                     if s['qualified'].startswith('sly::atlas::Patrol::Point::')})
+
+    def test_voyage_example_references(self):
+        # Check names and arity against the actual declarations in the kit.
+        # This is intentionally a text check, without invoking a compiler.
+        index = {}
+        for h in self.headers.values():
+            for symbol in h['symbols']:
+                index.setdefault(symbol['qualified'], []).append(symbol)
+        calls = set()
+        for name in VOYAGE:
+            for example in self.headers[name]['examples']:
+                code = example['code']
+                self.assertTrue(code.startswith('#include <' + name + '>'))
+                self.assertEqual('fragment', example['kind'])
+                for key in re.findall(r'\b(?:sly::[\w:]+|SLY_\w+)\b', code):
+                    self.assertTrue(key in index, f'{name} example references unknown symbol {key}')
+                for key, args in re.findall(r'\b(sly::[\w:]+|plot\.\w+)\(([^()]*)\)', code):
+                    key = key.replace('plot.', 'sly::atlas::Plot::')
+                    self.assertTrue(key in index, f'{name} example calls unknown helper {key}')
+                    calls.add(key)
+                    sizes = set()
+                    for target in index[key]:
+                        self.assertIn(target['kind'], ('function', 'method'))
+                        slots = parameters(target['signature'])
+                        sizes.add(slots.count(',') + 1 if slots else 0)
+                    self.assertIn(args.count(',') + 1 if args else 0, sizes, key)
+                if 'state.' in code:
+                    scope = 'sly::ship::State::' if name == 'sly/ship.h' else 'sly::atlas::State::'
+                    for field in re.findall(r'\bstate\.(\w+)', code):
+                        self.assertTrue(scope + field in index, f'{name} example references unknown field {field}')
+        self.assertEqual({'sly::atlas::mount', 'sly::command::getResult', 'sly::atlas::inspect',
+                          'sly::ship::inspect', 'sly::ship::dock', 'sly::atlas::Plot::line',
+                          'sly::atlas::Plot::circle', 'sly::atlas::Plot::submit'}, calls)
 
     def test_source_spans(self):
         ids = set()
@@ -210,7 +298,7 @@ class ReferenceTest(unittest.TestCase):
                     count += 1
                 else:
                     self.assertNotIn('note', s)
-        self.assertEqual(38, count)
+        self.assertEqual(66, count)
 
     def test_verbatim_examples(self):
         kinds = Counter()
@@ -225,7 +313,7 @@ class ReferenceTest(unittest.TestCase):
                     self.assertTrue(e['line'] > 0)
                     lines = read(SDK / e['path']).splitlines()
                     self.assertEqual(e['code'], '\n'.join(lines[e['line']-1:e['endLine']]))
-        self.assertEqual(dict(sample=18, guide=22, fragment=4), kinds)
+        self.assertEqual(dict(sample=18, guide=22, fragment=9), kinds)
 
     def test_preprocessor_and_visibility(self):
         sdk = self.headers['sly/sdk.h']['symbols']
