@@ -1379,7 +1379,8 @@ bool FModVehicleDriverActive(const SW* world, const LO* vehicle)
 
 bool FModVehicleParkingBrake(LO* vehicle, LO* other)
 {
-    if (vehicle != s_spawn.car || !other || s_spawn.previous || s_spawn.exiting || s_spawn.sinkUntil > 0.f ||
+    if (vehicle != s_spawn.car || !other || !s_spawn.size.reserveDoor ||
+        s_spawn.previous || s_spawn.exiting || s_spawn.sinkUntil > 0.f ||
         !SpawnSourceForVehicle(g_psw, vehicle) || other != PloPoCurrent(g_psw) ||
         !dynamic_cast<const ACTOR*>(PstepFromLo(other))) return false;
     const auto* actor = Psost(static_cast<ALO*>(other));

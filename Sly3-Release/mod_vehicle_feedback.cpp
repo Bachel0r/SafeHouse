@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -61,6 +62,14 @@ struct VehicleFeedback
     };
     std::vector<ActorContact> guardContacts, propContacts;
     bool coasting = false;
+    struct Deflection
+    {
+        int oid;
+        std::uintptr_t identity;
+        glm::vec3 origin, direction;
+        float speed, start, duration;
+    };
+    std::vector<Deflection> deflections;
 };
 
 VehicleFeedback feedback;
@@ -133,6 +142,37 @@ void ApplyPropContacts(SW* world, ALO* car)
     }
 }
 
+// Native step friction brakes a guard to rest in roughly a tenth of a second.
+// Spread the sideways impulse over the contact interval while still using the
+// solver for every displacement. A wall always wins and the timer cannot be
+// refreshed by a succession of points from the same bumper.
+void FinishPatrolDeflections(SW* world)
+{
+    auto done = [&](const VehicleFeedback::Deflection& hit) {
+        const float u = (g_clock.t - hit.start) / hit.duration;
+        if (!(u >= 0.f && u < 1.f)) return true;
+        const auto& group = AploOfOid(world, hit.oid);
+        const auto found = std::find_if(group.begin(), group.end(), [&](LO* actor) {
+            return reinterpret_cast<std::uintptr_t>(actor) == hit.identity;
+        });
+        if (found == group.end() || (*found)->Cid() != CID_GUARD || !(*found)->fInWorld) return true;
+        auto* actor = static_cast<ALO*>(*found);
+        auto* guard = PguardFromLo(actor);
+        if (!guard || guard->n33C <= 0 || actor->paloParent || FAloStill(actor)
+            || FGuardBusy76(guard) || FGuardState(guard, 7)) return true;
+        if (glm::length(PosAloCenter(actor) - hit.origin) > 200.f) return true;
+        const glm::vec3 velocity = VelAloPos(actor);
+        const float old = glm::dot(velocity, hit.direction);
+        if (!std::isfinite(old)) return true;
+        const float target = hit.speed * (1.f - glm::smoothstep(.52f, 1.f, u));
+        const float delta = std::clamp(target - old, 0.f, 650.f * std::min(1.f, 18.f * g_clock.dt));
+        if (delta > 0.f) SetAloVelocityTo(actor, velocity + delta * hit.direction);
+        return false;
+    };
+    auto& slides = feedback.deflections;
+    slides.erase(std::remove_if(slides.begin(), slides.end(), done), slides.end());
+}
+
 // A push is a bounded change of horizontal velocity, not an attack. Preserve
 // the native vertical velocity, guard task, health, drops and scripted actors.
 void PushPatrol(ALO* car, GUARD* guard, const VehicleFeedback::ActorContact& contact)
@@ -140,6 +180,9 @@ void PushPatrol(ALO* car, GUARD* guard, const VehicleFeedback::ActorContact& con
     auto* actor = contact.actor;
     if (actor->Cid() != CID_GUARD || actor->paloParent || FAloStill(actor)
         || FGuardBusy76(guard) || FGuardState(guard, 7)) return;
+    const auto identity = reinterpret_cast<std::uintptr_t>(actor);
+    if (std::any_of(feedback.deflections.begin(), feedback.deflections.end(),
+                    [&](const auto& live) { return live.identity == identity; })) return;
     glm::vec3 away(contact.direction.x, contact.direction.y, 0.f);
     const float length = glm::length(away);
     if (!(length > 0.01f) || !std::isfinite(length)) return;
@@ -156,6 +199,10 @@ void PushPatrol(ALO* car, GUARD* guard, const VehicleFeedback::ActorContact& con
     const float target = std::min(550.f, .60f * contact.speedKmh / kUnitsPerSecondToKmh);
     const float delta = std::clamp(target - old, 0.f, 650.f);
     if (delta > 0.f) SetAloVelocityTo(actor, velocity + delta * away);
+    const auto slide = .28f * away + std::copysign(.74f, side) * across;
+    if (feedback.deflections.size() < 8)
+        feedback.deflections.push_back({contact.oid, identity, PosAloCenter(actor), glm::normalize(slide),
+                                         target, float(g_clock.t), .12f + target * .00043f});
     if (TraceVehicleFeedback())
         std::printf("vehicle guard push: t %.3f guard %d actor %p speed %.2f km/h hp %d -> %d planar %.2f -> %.2f car %d\n",
                     g_clock.t, contact.oid, static_cast<void*>(actor), contact.speedKmh, health, guard->n33C,
@@ -376,12 +423,14 @@ bool UpdateModVehicleFeedback(SW* world)
     // chassis. Never enable ram logic on a parked car bumped by a pedestrian.
     if (!DriverOrCoasting(world, car))
     {
+        feedback.deflections.clear();
         feedback.guardContacts.clear();
         feedback.propContacts.clear();
         return false;
     }
     if (!feedback.propContacts.empty()) ApplyPropContacts(world, car);
     if (!SameWorld(world) || feedback.car != car || !car->fInWorld) return false;
+    if (!feedback.deflections.empty()) FinishPatrolDeflections(world);
     if (!feedback.guardContacts.empty()) ApplyGuardContacts(world, car);
     if (!SameWorld(world) || feedback.car != car || !car->fInWorld) return false;
     feedback.coasting = feedback.options.hardImpactsOnly && SpeedKmh(car) > 1.f;
