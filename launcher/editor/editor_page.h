@@ -294,8 +294,8 @@ private:
             };
             for (const auto& pkg:m_packages)
                 if (pkg.managedBySdk && pkg.id==slyforge::packs::engine && pkg.sdkEnabled.value_or(false) && pkg.warning.empty()) {
-                    shaderEnabled=true;
-                    if (next(lang.shaders)) m_picker.open(modsDir(),pkg.dir);
+                    shaderEnabled=supportsPackShaders();
+                    if (shaderEnabled && next(lang.shaders)) m_picker.open(modsDir(),pkg.dir);
                     break;
                 }
             if (next(lang.resources)) m_picker.open(modsDir());

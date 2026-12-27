@@ -37,6 +37,20 @@ A launcher built with only native gadget support can include a simpler version o
 
 **Custom GLSL** · Open [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), choose an example and select **Get mod**. Import and enable the package. In a compatible Windows x64 game, choose **Shaders → Studio Look**. The project occupies the `shader-engine` slot. Keep a copy of your previous package before replacing it. [Edit the source in Studio](../downloads/slyforge-sdk/samples/shader-studio/README.md).
 
+### Install HD textures and an optional shader
+
+Use the desktop launcher with resource pack import support. Close Sly 3 first. In **Sly 3 → Mods**, drop your `.sly3mod` files onto the window or choose **Import mod…**. Leave the packages compressed.
+
+1. For the lighting preset on Windows, review and enable **Shader Engine** first. If you drop both files together, the launcher offers the loader first. This occupies the same slot as a custom Shader Studio loader.
+2. Select **Use these textures** and check the disk space shown. To use the preset as well, select **Use the included shader**. Confirm and wait for the installation to finish.
+3. Start Sly 3. **Resource packs** controls textures for both disc editions. **Shaders** controls the preset. Save your selection and restart the game after changing either one.
+
+Textures also work without Shader Engine. On builds with material support the game applies the pack's surface maps directly. The Metal and Switch renderers keep the diffuse textures and skip these maps. A custom lighting preset needs the Windows game with shader support and an enabled loader. On Vulkan, the game also needs the bundled shader compiler. Only enable shaders from a source you trust.
+
+Import a higher version of the same pack to update it. An unchanged, active shader stays selected in the review. Changed shader code requires a new opt-in. Under **Resource packs**, select the installed pack to restore the previous version or remove the pack and its backup. Removing the pack leaves the separate loader installed. If SafeHouse reports a changed file or a folder conflict, keep a copy of your edits before resolving it. The launcher leaves unrecognised files in place.
+
+Creators can [build a resource package](SLY3-RESOURCE-PACKS.md) from their own checked source archive.
+
 ### Earlier packages by disc edition
 
 | Mod | PAL disc | USA disc |

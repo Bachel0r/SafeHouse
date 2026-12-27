@@ -40,6 +40,7 @@ struct Review {
     std::optional<Info> current, previous;
     uint64_t bytes = 0;
     bool same = false;
+    bool samePreset = false;
 };
 
 inline fs::path store(const fs::path& root) { return root/".slyforge"/"resource-installs"; }
@@ -99,6 +100,12 @@ inline Review reviewInstall(zip::Contents& c, const fs::path& file, const fs::pa
             require(r.current->preset==r.info.preset, "A new pack must keep the previous shader name.");
             r.same=r.info.identity==r.current->identity;
             require(r.same || compareVersions(r.info.version,r.current->version)>0, "Select a newer pack version.");
+            // Only offer to keep the current shader selection for an exact
+            // match. A known preset name alone does not approve new code.
+            if (!r.same && !r.info.preset.empty()) {
+                const auto f=r.info.fragment();
+                r.samePreset=digest(receipt(root/f,16384))==pack.index.at(f);
+            }
         } else {
             require(!r.previous && (r.info.preset.empty() || !occupied(root/r.info.shader())),
                     "This folder already contains a different pack.");
@@ -118,6 +125,10 @@ inline Review reviewChange(const fs::path& mods, const std::string& id, Action a
     r.previous=installed(backup(root,id),id);
     require(r.current && (action==Action::Remove || (action==Action::Restore && r.previous)), "No matching resource pack.");
     r.info=action==Action::Restore ? *r.previous : *r.current;
+    if (action==Action::Restore && !r.info.preset.empty() && r.info.preset==r.current->preset) {
+        const auto f=r.info.fragment();
+        r.samePreset=receipt(root/f,16384)==receipt(backup(root,id)/f,16384);
+    }
     return r;
 }
 

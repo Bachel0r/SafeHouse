@@ -4,6 +4,7 @@
 #include "rumble.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "runtime/material_api.h"
+#include "../platform/sly3_material_support.h"
 #endif
 #include "gl.h"
 #include "gl_backend.h"
@@ -530,7 +531,8 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
             globPrefix = szPrefix + pullDef;
 #ifdef SLY_RUNTIME_BEHAVIOR
             // Vulkan builds its programs offline with VULKAN defined.
-            if (!FRendererVulkan()) globPrefix += "#define SLY_MATERIAL 1\n";
+            if (slyforge::packs::materialAtlasShader && !FRendererVulkan())
+                globPrefix += "#define SLY_MATERIAL 1\n";
 #endif
             fGlobGeom = fNearClip && glGlobShader.FInit("glob.vert", "glob.geom", "glob.frag", (globPrefix + "#define GEOM 1\n").c_str());
             return fGlobGeom || glGlobShader.FInit("glob.vert", "glob.frag", globPrefix.c_str());
@@ -570,7 +572,7 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
             fGlobGeom = false;
         }
 #ifdef SLY_RUNTIME_BEHAVIOR
-        slyforge::commands::materialApi::rendererReady = glGlobShader.ID &&
+        slyforge::commands::materialApi::rendererReady = slyforge::packs::materialAtlasShader && glGlobShader.ID &&
             (FRendererVulkan() || globPrefix.find("SLY_MATERIAL") != std::string::npos);
 #endif
         std::printf("OpenGL: textures %s\n", g_fGlobBindless ? "bindless (ARB_bindless_texture)" : g_fGlobArrays ? "bound, as array layers" : "bound");

@@ -163,6 +163,11 @@ void resourcePackages(const World& world) {
     check(effects.selection().id=="evening","shader choice");
     const auto original=read(texture);
     const auto update=make("1.1.0");
+    check(update.samePreset,"identical preset may retain an active choice during review");
+    const auto previousCode=read(script);
+    write(script,previousCode+"\n");
+    check(!inspect().samePreset,"a preset identifier alone does not imply an unchanged shader");
+    write(script,previousCode);
     write(live/"extra.txt","user");
     rejected([&]{run(update);},"edited folder must survive update");
     check(read(live/"extra.txt")=="user" && read(texture)==original,"unmanaged files preserved");
@@ -180,7 +185,9 @@ void resourcePackages(const World& world) {
     check(res::installed(root,"brick")->version=="1.1.0" && res::installed(prev,"brick")->version=="1.0.0",
           "updated with rollback copy");
     res::Progress restoreProgress;
-    res::apply(root,res::reviewChange(root,"brick",res::Action::Restore),restoreProgress,true,true);
+    const auto restore=res::reviewChange(root,"brick",res::Action::Restore);
+    check(restore.samePreset,"unchanged shader during restore");
+    res::apply(root,restore,restoreProgress,true,true);
     check(effects.selection().id=="evening","restored preset explicitly selected");
     check(res::installed(root,"brick")->version=="1.0.0" && res::installed(prev,"brick")->version=="1.1.0",
           "rollback restored pack and shader");

@@ -4,6 +4,7 @@
 #include "../ui/shell.h"
 #include "../ui/widgets.h"
 #include "../../platform/shader_text.h"
+#include "../../platform/sly3_material_support.h"
 
 #include <chrono>
 #include <cmath>
@@ -32,7 +33,7 @@ inline bool supportsPackShaders() {
 }
 
 inline void resourceDependency(const packsui::Info& info,bool enabled) {
-    if (!modguest::supported())
+    if (!slyforge::packs::materialAtlasShader || !modguest::supported())
         textWrapped(tr("HD textures only. This build cannot load materials or shaders."),fonts().body,color::warning);
     else if (!info.preset.empty() && !supportsPackShaders())
         textWrapped(tr("HD textures and materials work here. The included shader requires SafeHouse for Windows."),fonts().body,color::text2);
@@ -66,6 +67,10 @@ public:
             lib.root=mods;
             lib.resources=true;
             textures=lib.selection().id==review.info.id;
+            if (review.samePreset && supportsPackShaders()) {
+                lib.resources=false;
+                shader=lib.selection().id==review.info.preset;
+            }
         }
         if (review.same) {
             progress=std::make_shared<Progress>();
@@ -127,7 +132,7 @@ public:
         else padScrollHere(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
         textWrapped(info.name.c_str(),fonts().heading,color::text);
         std::string version=tr("Version");
-        if (r.current && !remove && !r.same) version+=" "+r.current->version+" →";
+        if (r.current && !remove && !r.same) version+=" "+r.current->version+" ->";
         version+=" "+info.version+"  ·  PAL / USA";
         caption(version.c_str());
         gap(5);
