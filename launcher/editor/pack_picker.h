@@ -148,7 +148,8 @@ public:
             if (materialRows(draft)) resetMaterials = true;
         } else if (auto it=managed.find(draft.id);it!=managed.end()) {
             const auto& info=it->second;
-            textWrapped(trf("%u textures · %u material maps",info.textures,info.materials).c_str(),fonts().body,color::text);
+            textWrapped(trf("Textures %u · Material maps %u",info.textures,info.materials).c_str(),fonts().body,color::text);
+            if (!info.author.empty()) caption((std::string(tr("Author"))+" · "+info.author).c_str(),color::text2);
             if (!info.preset.empty() && enabled && shaderReadable && supportsPackShaders()) {
                 bool useShader=shaderChoice==info.preset;
                 if (toggleRow(tr("Use the included shader"),&useShader,title(info.preset).c_str())) {

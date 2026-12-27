@@ -41,7 +41,7 @@ std::vector<Entry> makeResources(const std::string& version, bool effects=true) 
     std::string sums;
     for (const auto& file:files) sums+=res::digest(file.data)+"  "+file.name+"\n";
     nlohmann::json doc={{"format","safehouse-mod"},{"format_version",1},{"id","brick"},{"game","sly3"},
-                        {"regions",{"Europe","USA"}},{"version",version},
+                        {"regions",{"Europe","USA"}},{"version",version},{"author","Artist"},
                         {"resource_pack",{{"format",1},{"textures",1},{"materials",int(effects)},
                          {"preset",effects?"evening":""},{"index_sha256",res::digest(sums)}}}};
     files.push_back({"SHA256SUMS",sums});
@@ -88,6 +88,10 @@ void resourcePackages(const World& world) {
     w.refused("offset outside archive",withZip64Offset(archive,archive.size()+100),[&]{inspect();});
     w.refused("overflowing ZIP64 offset",withZip64Offset(archive,~uint64_t(0)-2),[&]{inspect();});
     write(w.archive,archive);
+    check(v1.info.author=="Artist","pack review retains the creator");
+    auto invalidAuthor=nlohmann::json::parse(makeResources("1.0.0").back().data);
+    invalidAuthor["author"]="Artist\nExtra line";
+    rejected([&]{res::describe(invalidAuthor.dump());},"multi-line author");
     check(v1.info.identity==inspect("USA").info.identity && !fs::exists(live),"regional review has no install side effects");
     rejected([&]{inspect("Japan");},"resource region");
     check(!res::enoughSpace(4096,4097) && !res::enoughSpace(4096,4096) && res::enoughSpace(1ull<<32,3ull<<30),

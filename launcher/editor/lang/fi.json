@@ -176,7 +176,7 @@
   "Choose a newer version of this resource pack.": "Valitse tämän tekstuuripaketin uudempi versio.",
   "Checking the installed version…": "Tarkistetaan asennettua versiota…",
   "Drop a .sly3mod file here or choose Import mod.": "Pudota .sly3mod-tiedosto tähän tai valitse ”Tuo modi”.",
-  "%u textures · %u material maps": "%u tekstuuria · %u materiaalikarttaa",
+  "Textures %u · Material maps %u": "Tekstuurit %u · Materiaalikartat %u",
   "Required space: %s": "Tarvittava tila: %s",
   "Checking files…": "Tarkistetaan tiedostoja…",
   "Installing textures…": "Asennetaan tekstuureja…",

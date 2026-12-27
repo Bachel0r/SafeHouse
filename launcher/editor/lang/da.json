@@ -176,7 +176,7 @@
   "Choose a newer version of this resource pack.": "Vælg en nyere version af denne teksturpakke.",
   "Checking the installed version…": "Kontrollerer den installerede version…",
   "Drop a .sly3mod file here or choose Import mod.": "Slip en .sly3mod-fil her, eller vælg »Importér mod«.",
-  "%u textures · %u material maps": "%u teksturer · %u materialekort",
+  "Textures %u · Material maps %u": "Teksturer %u · Materialekort %u",
   "Required space: %s": "Pladskrav: %s",
   "Checking files…": "Kontrollerer filer…",
   "Installing textures…": "Installerer teksturer…",

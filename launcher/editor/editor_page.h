@@ -459,7 +459,7 @@ private:
             ImGui::TableSetColumnIndex(0);
             if (compact) ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(6), px(5)});
             const auto coverSize = compact ? ImVec2{std::min(stateWidth, ImGui::GetContentRegionAvail().x), px(50)} : ImVec2{px(112), px(70)};
-            const bool openFromCover = drawPackageCover(package.cover, coverSize, true);
+            const bool openFromCover = drawPackageCover(package, coverSize, true);
             if (compact) drawPackageActions(package, stateWidth, change, newState);
             if (!stacked) ImGui::TableSetColumnIndex(1);
             textWrapped(package.name.c_str(), fonts().tab, color::text);
@@ -554,7 +554,7 @@ private:
         }
     }
 
-    bool drawPackageCover(const fs::path& path, ImVec2 size, bool interactive) {
+    bool drawPackageCover(const Pkg& package, ImVec2 size, bool interactive) {
         bool clicked = false;
         if (interactive) clicked = ImGui::InvisibleButton("mod-cover", size);
         else ImGui::Dummy(size);
@@ -566,11 +566,27 @@ private:
         const float radius = px(7);
         const bool highlighted = interactive && (ImGui::IsItemHovered() || ImGui::IsItemFocused());
         dl->AddRectFilled(from, to, ink(color::raised), radius);
-        if (const auto* picture = m_modCovers.get(path)) {
+        if (const auto* picture = m_modCovers.get(package.cover)) {
             const float width = std::min(size.x, size.y * picture->aspect());
             const float height = width / picture->aspect();
             dl->AddImageRounded(picture->im(), {center.x - width * 0.5f, center.y - height * 0.5f},
                 {center.x + width * 0.5f, center.y + height * 0.5f}, {0, 0}, {1, 1}, IM_COL32_WHITE, radius);
+        } else if (package.managedBySdk && package.id==slyforge::packs::engine) {
+            // A loader can serve many presets. Use a neutral layers glyph
+            // without changing the package or its approval digest.
+            const float s=std::min(size.x,size.y)/64.f;
+            auto pt=[&](float x,float y) { return ImVec2{center.x+s*x,center.y+s*y}; };
+            const auto layer=[&](float y,ImU32 left,ImU32 right) {
+                const auto top=pt(0,y-9), bottom=pt(0,y+9);
+                dl->AddTriangleFilled(top,bottom,pt(-22,y),left);
+                dl->AddTriangleFilled(top,pt(22,y),bottom,right);
+            };
+            layer(12,IM_COL32(46,102,220,255),IM_COL32(31,70,169,255));
+            layer(1,IM_COL32(59,188,255,255),IM_COL32(29,145,230,255));
+            layer(-10,IM_COL32(183,250,255,255),IM_COL32(113,225,249,255));
+            const auto glow=IM_COL32(255,209,87,255);
+            dl->AddQuadFilled(pt(19,-23),pt(21,-16),pt(19,-9),pt(17,-16),glow);
+            dl->AddQuadFilled(pt(12,-16),pt(19,-18),pt(26,-16),pt(19,-14),glow);
         } else drawIcon(dl, Icon::Disc, center, px(28), ink(color::muted));
         dl->AddRect(from, to, ink(highlighted ? color::accent : color::border), radius, 0, px(1));
         if (highlighted && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Mod details"));
@@ -584,7 +600,7 @@ private:
         ImGui::SetNextWindowSize({std::min(px(520), screen.x * 0.90f), std::min(px(430), screen.y * 0.84f)}, ImGuiCond_Appearing);
         bool open = true;
         if (!ImGui::BeginPopupModal(title, &open, ImGuiWindowFlags_NoSavedSettings)) return;
-        drawPackageCover(package.cover, {std::min(px(420), ImGui::GetContentRegionAvail().x), px(140)}, false);
+        drawPackageCover(package, {std::min(px(420), ImGui::GetContentRegionAvail().x), px(140)}, false);
         gap(7);
         textWrapped(package.name.c_str(), fonts().tab, color::text);
         if (!package.version.empty()) caption((std::string(tr("Version")) + " · " + package.version).c_str());

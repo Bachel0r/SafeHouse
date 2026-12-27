@@ -134,9 +134,10 @@ public:
         std::string version=tr("Version");
         if (r.current && !remove && !r.same) version+=" "+r.current->version+" ->";
         version+=" "+info.version+"  ·  PAL / USA";
+        if (!info.author.empty()) version+="  ·  "+info.author;
         caption(version.c_str());
         gap(5);
-        textWrapped(trf("%u textures · %u material maps",info.textures,info.materials).c_str(),fonts().body,color::text);
+        textWrapped(trf("Textures %u · Material maps %u",info.textures,info.materials).c_str(),fonts().body,color::text);
         if (!remove && !restore && !r.same) {
             const auto space=trf("%.2f GB",std::ceil(double(r.bytes+(16ull<<20))/1.e7)/100.);
             caption(trf("Required space: %s",space.c_str()).c_str(),color::text2);

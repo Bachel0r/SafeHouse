@@ -176,7 +176,7 @@
   "Choose a newer version of this resource pack.": "Välj en nyare version av det här texturpaketet.",
   "Checking the installed version…": "Kontrollerar installerad version…",
   "Drop a .sly3mod file here or choose Import mod.": "Släpp en .sly3mod-fil här eller välj ”Importera mod”.",
-  "%u textures · %u material maps": "%u texturer · %u materialkartor",
+  "Textures %u · Material maps %u": "Texturer %u · Materialkartor %u",
   "Required space: %s": "Utrymme som krävs: %s",
   "Checking files…": "Kontrollerar filer…",
   "Installing textures…": "Installerar texturer…",

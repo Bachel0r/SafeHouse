@@ -176,7 +176,7 @@
   "Choose a newer version of this resource pack.": "このテクスチャパックのより新しいバージョンを選んでください。",
   "Checking the installed version…": "インストール済みのバージョンを確認中…",
   "Drop a .sly3mod file here or choose Import mod.": "ここに .sly3mod ファイルをドロップするか、「MODをインポート」を選んでください。",
-  "%u textures · %u material maps": "テクスチャ %u 枚 · マテリアルマップ %u 枚",
+  "Textures %u · Material maps %u": "テクスチャ %u 枚 · マテリアルマップ %u 枚",
   "Required space: %s": "必要な空き容量：%s",
   "Checking files…": "ファイルを確認中…",
   "Installing textures…": "テクスチャをインストール中…",

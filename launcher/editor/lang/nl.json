@@ -176,7 +176,7 @@
   "Choose a newer version of this resource pack.": "Kies een nieuwere versie van dit texturepakket.",
   "Checking the installed version…": "Geïnstalleerde versie controleren…",
   "Drop a .sly3mod file here or choose Import mod.": "Sleep hier een .sly3mod-bestand naartoe of kies ‘Importeer mod’.",
-  "%u textures · %u material maps": "%u textures · %u materiaalkaarten",
+  "Textures %u · Material maps %u": "Textures %u · Materiaalkaarten %u",
   "Required space: %s": "Benodigde ruimte: %s",
   "Checking files…": "Bestanden controleren…",
   "Installing textures…": "Textures installeren…",

@@ -70,6 +70,13 @@ class PackTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assertFalse(list(self.root.glob(".sly3pack-*")))
 
+    def test_author_fits_single_line_review(self):
+        args = self.inputs(self.payload.items())
+        for author in ("Maker\nFake version", "A\x00B", "é" * 51, " "):
+            with self.subTest(author=author):
+                args.author = author
+                self.reject(args)
+
     def test_exact_bytes_and_determinism(self):
         args = self.inputs(self.payload.items())
         first = pack.build(args)

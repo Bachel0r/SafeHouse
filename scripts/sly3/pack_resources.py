@@ -298,7 +298,9 @@ def build(args):
     require(0 < len(args.name.encode("utf-8")) <= 100 and "##" not in args.name
             and not re.search(r"[\x00-\x1f\x7f]", args.name), "Invalid display name")
     require(re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", args.version), "Invalid version")
-    require(args.author.strip() and args.description.strip(), "Expected an author and description")
+    require(args.author.strip() and len(args.author.encode("utf-8")) <= 100
+            and not re.search(r"[\x00-\x1f\x7f]", args.author) and args.description.strip(),
+            "Expected an author (up to 100 bytes) and description")
     checksums = args.checksums or source.with_name("SHA256SUMS.txt")
     check_source(source, checksums, args.source_sha256)
     with source.open("rb") as stream, tempfile.TemporaryDirectory(

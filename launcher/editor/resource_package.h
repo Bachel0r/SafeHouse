@@ -56,6 +56,7 @@ inline std::string portable(const fs::path& path) {
 struct Info {
     std::string id, name, version, preset, indexHash, identity;
     unsigned textures = 0, materials = 0;
+    std::string author;
     std::string resources() const { return "ResourcePacks/" + id; }
     std::string shader() const { return "ShaderPacks/" + preset; }
     std::string fragment() const { return shader() + "/post.frag"; }
@@ -81,12 +82,15 @@ inline Info describe(const std::string& raw) {
     require(!m.name.empty() && m.name.size() <= 100 && m.name.find("##") == m.name.npos &&
             std::none_of(m.name.begin(), m.name.end(), [](unsigned char ch){return ch < 32 || ch == 127;}),
             "Invalid resource pack display name.");
+    require(m.author.size() <= 100 &&
+            std::none_of(m.author.begin(), m.author.end(), [](unsigned char ch){return ch < 32 || ch == 127;}),
+            "Invalid resource pack author.");
     const auto& d = json.at("resource_pack");
     require(d.is_object() && d.size() == 5 && d.at("format").is_number_integer() && d.at("format") == 1 &&
             d.at("textures").is_number_unsigned() && d.at("textures") >= 1 && d.at("textures") <= 32768 &&
             d.at("materials").is_number_unsigned() && d.at("materials") <= 8192, "Invalid resource pack file counts.");
     Info result{m.id, m.name, m.version, d.at("preset").get<std::string>(), d.at("index_sha256").get<std::string>(),
-                digest(raw), d.at("textures").get<unsigned>(), d.at("materials").get<unsigned>()};
+                digest(raw), d.at("textures").get<unsigned>(), d.at("materials").get<unsigned>(), m.author};
     require((result.preset.empty() || validName(result.preset)) && lowercaseHash(result.indexHash),
             "Invalid shader name or resource index.");
     return result;

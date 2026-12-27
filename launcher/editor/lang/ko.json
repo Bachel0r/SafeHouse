@@ -140,7 +140,7 @@
   "Choose a newer version of this resource pack.": "이 텍스처 팩의 더 새로운 버전을 선택하세요.",
   "Checking the installed version…": "설치된 버전 확인 중…",
   "Drop a .sly3mod file here or choose Import mod.": ".sly3mod 파일을 여기로 끌어다 놓거나 ‘모드 가져오기’를 선택하세요.",
-  "%u textures · %u material maps": "텍스처 %u개 · 머티리얼 맵 %u개",
+  "Textures %u · Material maps %u": "텍스처 %u개 · 머티리얼 맵 %u개",
   "Required space: %s": "필요한 공간: %s",
   "Checking files…": "파일 확인 중…",
   "Installing textures…": "텍스처 설치 중…",

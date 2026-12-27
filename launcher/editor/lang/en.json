@@ -152,7 +152,7 @@
   "Choose a newer version of this resource pack.": "Choose a newer version of this resource pack.",
   "Checking the installed version…": "Checking the installed version…",
   "Drop a .sly3mod file here or choose Import mod.": "Drop a .sly3mod file here or choose Import mod.",
-  "%u textures · %u material maps": "%u textures · %u material maps",
+  "Textures %u · Material maps %u": "Textures %u · Material maps %u",
   "Required space: %s": "Required space: %s",
   "Checking files…": "Checking files…",
   "Installing textures…": "Installing textures…",
