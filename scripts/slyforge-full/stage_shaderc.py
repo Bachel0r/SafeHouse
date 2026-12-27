@@ -6,6 +6,7 @@ then 'check <bin>' on Windows x64. No shader SDK, driver or game data needed.
 import argparse
 import ctypes as c
 import hashlib
+import http.client
 import os
 from pathlib import Path
 import sys
@@ -59,18 +60,33 @@ def verify(folder):
 
 
 def pinned(url, digest):
-    for attempt in range(3):
+    # The raw CDN can return 503 even for pinned objects. Fetch the same
+    # object through the Contents API, without passing a repository token.
+    owner, repo, revision, path = url.split("/", 3)
+    alternate = urllib.request.Request(
+        f"https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={revision}",
+        headers={"Accept": "application/vnd.github.raw+json",
+                 "User-Agent": "SafeHouse-shaderc-stage"},
+    )
+    sources = (RAW + url, alternate, RAW + url, alternate)
+    for attempt, source in enumerate(sources):
         try:
-            with urllib.request.urlopen(RAW + url, timeout=40) as response:
-                data = response.read(8 * 1024**2)
-            break
-        except OSError:
-            if attempt == 2:
+            with urllib.request.urlopen(source, timeout=40) as response:
+                data = response.read(8 * 1024**2 + 1)
+                if len(data) > 8 * 1024**2:
+                    raise ValueError(f"Oversized shaderc input: {url}")
+                size = response.headers.get("Content-Length")
+                if size is not None and len(data) != int(size):
+                    raise OSError("Truncated shaderc input")
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt + 1 == len(sources):
                 raise
+            print(f"Retrying {url} after {exc}", flush=True)
             time.sleep(2 ** attempt)
-    if hashlib.sha256(data).hexdigest() != digest:
-        raise ValueError(f"SHA-256 mismatch fetching {url}")
-    return data
+            continue
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"SHA-256 mismatch fetching {url}")
+        return data
 
 
 def stage(folder):

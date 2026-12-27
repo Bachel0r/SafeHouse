@@ -243,6 +243,7 @@ jobs:
           shaderc = Path('scripts/slyforge-full/stage_shaderc.py').resolve()
           if 'shaderc_shared.dll' in {d.lower() for d in deps}:
               raise SystemExit('Unexpected second shaderc provider')
+          subprocess.run([sys.executable, '-I', shaderc.with_name('test_stage_shaderc.py')], check=True, timeout=30)
           subprocess.run([sys.executable, '-I', shaderc, 'stage', host], check=True, timeout=360)
           deps.append('shaderc_shared.dll')
           (host / manifest.name).write_text('\n'.join(deps) + '\n', encoding='utf-8')
