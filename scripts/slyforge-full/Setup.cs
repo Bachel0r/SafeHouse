@@ -382,8 +382,50 @@ internal sealed class PreviewWindow : Form
     private readonly Label caption = Line(Sky), size = Line(Muted), location = Line(Pale), note = Line(Muted);
     private readonly Label status = Line(Pale), value = Line(Gold);
     private readonly Track bar = new Track();
-    private readonly CheckBox link = new CheckBox { Checked = true, ForeColor = Pale, AutoSize = false };
-    private readonly CheckBox desktopLink = new CheckBox { ForeColor = Pale, AutoSize = false };
+    // WinForms derives disabled text from the Windows control colour. It can
+    // become nearly black on this surface. Keep native behaviour and mnemonics
+    // for enabled controls and use the panel palette while they are locked.
+    private sealed class SetupOption : CheckBox
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Enabled) { base.OnPaint(e); return; }
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            int side = Math.Max(12, Font.Height * 2 / 3);
+            int top = (Height - side) / 2;
+            using (var fill = new SolidBrush(Card))
+            using (var pen = new Pen(Muted, Math.Max(1f, side / 10f))) {
+                g.FillRectangle(fill, 1, top, side, side);
+                g.DrawRectangle(pen, 1, top, side - 1, side - 1);
+                if (Checked) g.DrawLines(pen, new[] {
+                    new Point(1 + side / 5, top + side / 2),
+                    new Point(1 + side * 2 / 5, top + side * 7 / 10),
+                    new Point(1 + side * 4 / 5, top + side / 4) });
+            }
+            int inset = side + Font.Height / 3;
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(inset, 0, Math.Max(0, Width - inset), Height),
+                Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                       TextFormatFlags.HidePrefix | TextFormatFlags.NoPadding);
+        }
+    }
+
+    private sealed class SetupButton : Button
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Enabled) { base.OnPaint(e); return; }
+            e.Graphics.Clear(Card);
+            using (var pen = new Pen(Border))
+                e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.SingleLine | TextFormatFlags.HidePrefix);
+        }
+    }
+
+    private readonly CheckBox link = new SetupOption { Checked = true, ForeColor = Pale, AutoSize = false };
+    private readonly CheckBox desktopLink = new SetupOption { ForeColor = Pale, AutoSize = false };
     private readonly Button start = ActionButton(true), close = ActionButton(false), language = ActionButton(false);
     private readonly Dictionary<int, Font> fonts = new Dictionary<int, Font>();
     private readonly StudioMaintenance maintenance;
@@ -401,7 +443,7 @@ internal sealed class PreviewWindow : Form
 
     private static Button ActionButton(bool primary)
     {
-        var button = new Button { FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
+        var button = new SetupButton { FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
             Cursor = Cursors.Hand, BackColor = primary ? Gold : Card, ForeColor = primary ? Ink : Pale };
         button.FlatAppearance.BorderSize = primary ? 0 : 1;
         button.FlatAppearance.BorderColor = Border;
@@ -438,7 +480,7 @@ internal sealed class PreviewWindow : Form
                 Icon = hero.Mark;
             }
         title.Text = "SlyForge Studio";
-        edition.Text = "PREVIEW    /    " + Pins.ShortRevision;
+        edition.Text = "v" + Pins.Version + "    /    " + Pins.ShortRevision;
         value.TextAlign = size.TextAlign = ContentAlignment.MiddleRight;
         link.UseVisualStyleBackColor = false;
         link.BackColor = Ink;
@@ -793,6 +835,17 @@ internal sealed class PreviewWindow : Form
                 Verify(OneLine(child) + room <= child.Width && child.Font.Height + Px(4) <= child.Height,
                        "clipped control " + detail);
                 Verify(child.TabStop && child.CanSelect == child.Enabled, "keyboard " + detail);
+                if (!child.Enabled) {
+                    // Measure the caption itself, excluding a checkbox and borders.
+                    using (var image = new Bitmap(child.Width, child.Height)) {
+                        child.DrawToBitmap(image, child.ClientRectangle);
+                        int light = 0, left = child is CheckBox ? child.Font.Height + 4 : 3;
+                        for (int y = 2; y < image.Height - 2; ++y)
+                            for (int x = left; x < image.Width - 2; ++x)
+                                if (image.GetPixel(x, y).G >= 150) ++light;
+                        Verify(light >= 10, "unreadable disabled text " + detail);
+                    }
+                }
             }
             CheckChildren(child);
         }
