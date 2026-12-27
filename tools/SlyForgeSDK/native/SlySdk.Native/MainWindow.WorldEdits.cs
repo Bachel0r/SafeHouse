@@ -122,6 +122,13 @@ public partial class MainWindow
             : T($"{edits} wijzigingen in deze wereld · Z is omhoog", $"{edits} changes in this world · Z is up");
     }
 
+    private bool SharedEnvironmentExport(ProjectArchive archive, SafeHouseInstallations.Installation game, bool hasScripts) =>
+        !hasScripts && !GuestWorkspace.IsGuest(archive) && !archive.Entries.ContainsKey(SafeHouseLuaMods.ProjectSource) &&
+        nativeWorldSession is not { Ready: true, RuntimeDirty: true } && worldEdits.Count == 0 && textureMappings.Count == 0 &&
+        !SafeHouseGadgetTuning.HasEdits(archive) && !SafeHouseGadgetDefinitions.HasEdits(archive) &&
+        !SafeHousePlayerModelMod.HasEdits(archive) && !SafeHouseVehicleAppearance.HasBinding(archive) &&
+        SafeHouseNativeWorldProject.CanShareAtmosphere(game, archive.Manifest, archive.Entries, installedGames);
+
     private async void ExportWorldMod()
     {
         if (buildingWorldMod || project is not { } archive) return;
@@ -147,14 +154,17 @@ public partial class MainWindow
                 await SafeHousePlaytest.RequireCapability(game, SafeHouseGadgetTuning.VersionArgument,
                     SafeHouseGadgetTuning.Version, GadgetRuntimeRequired, CancellationToken.None);
             if (HasVehicleAppearance) await SafeHouseVehicleAppearance.RequireRuntime(game, archive);
+            var shared = atmosphere && SharedEnvironmentExport(archive, game, scripts.Length != 0);
             if (ChooseModExportPath(archive) is not { } destination) return;
             buildingWorldMod = true;
             UpdateWorldEditControls();
             LogBuild(T("Mod bouwen…", "Building mod…"));
             await SafeHouseWorldMods.Build(game, drafts, archive.Manifest, GetTextureReplacements(archive), destination,
-                cover: SafeHouseModCover.ReadFrom(archive), scripts: scripts, assetEntries: archive.Entries, nativeWorlds: snapshots);
+                cover: SafeHouseModCover.ReadFrom(archive), scripts: scripts, assetEntries: archive.Entries,
+                nativeWorlds: snapshots, shareAtmosphere: shared);
             RecordPackageExport(destination, archive);
-            LogBuild(T($"Mod geëxporteerd · {destination}", $"Mod exported · {destination}"));
+            var scope = !atmosphere ? "" : shared ? " · PAL / USA" : " · " + EditionLabel(game);
+            LogBuild(T($"Mod geëxporteerd{scope} · {destination}", $"Mod exported{scope} · {destination}"));
         }
         catch (Exception issue) { LogBuild(issue.Message, OutputLevel.Error); }
         finally

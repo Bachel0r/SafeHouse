@@ -105,14 +105,17 @@ def smoke_ui(studio, flag, report):
 def test_levels(studio, cli):
     levels = smoke_ui(studio, "water-light", "water-light.txt")
     for item, scope, records in (("plain", "none", []), ("islands", "custom-level", []),
-                                 ("Europe", "native-world", [3, 4]), ("USA", "native-world", [4])):
+                                 ("Europe", "native-world", [3, 4]), ("USA", "native-world", [4]),
+                                 ("common-Europe", "native-world", [3, 4]), ("common-USA", "native-world", [3, 4])):
         path = levels / (item + ".sly3mod")
         before = digest(path)
         outcome = run(cli, "inspect", path, capture=True)
         caps = outcome["capabilities"]
         checked(caps["inspection"] == "metadata-only" and caps["atmosphereScope"] == scope and
                 caps["nativeAtmosphereRecords"] == records and before == digest(path), item)
-    note("Portable recognized the four Studio environment exports and preserved the original bytes.")
+        if item.startswith("common-"):
+            checked(outcome["regions"] == ["Europe", "USA"], item + " dual-region export")
+    note("Portable recognized the Studio environment exports and preserved the original bytes.")
 
 
 def test_workbench(studio, cli):

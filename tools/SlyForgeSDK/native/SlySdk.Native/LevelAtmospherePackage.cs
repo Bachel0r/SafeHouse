@@ -12,7 +12,9 @@ public sealed partial class ProjectArchive
     private static ProjectArchive? ReadEnvironmentPackage(ZipArchive zip,long size,JsonObject native)
     {
         if (native["worlds"] is not JsonArray { Count:0 } ||
-            native["regions"] is not JsonArray { Count:1 } regions || Text(regions[0]) is not ("Europe" or "USA") ||
+            native["regions"] is not JsonArray { Count:1 or 2 } regions ||
+            regions.Any(r => Text(r) is not ("Europe" or "USA")) ||
+            regions.Count == 2 && Text(regions[0]) == Text(regions[1]) ||
             Text(native["game"])!="sly3" || Number(native["format_version"])!=1 || size>6*1024*1024 ||
             zip.Entries.Count is <2 or >130 || zip.GetEntry(ManifestPath)==null ||
             native.Any(kv=>kv.Key is not ("format" or "format_version" or "game" or "regions" or "id" or "name" or
@@ -27,7 +29,6 @@ public sealed partial class ProjectArchive
         sdk["changes"]=new JsonArray();
         ValidateManifest(sdk);
         var project=new ProjectArchive(sdk,new(StringComparer.Ordinal));
-        var region=Text(regions[0])!;
         foreach (var entry in zip.Entries)
         {
             if (entry.FullName==ManifestPath || entry.FullName==SafeHouseModCover.EntryName) continue;
@@ -38,7 +39,12 @@ public sealed partial class ProjectArchive
                 entry.Length is <=0 or >SafeHouseNativeWorldProject.AtmosphereLimit) return null;
             var world=new SafeHouseInstallations.World(id,number);
             var contents=SafeHouseNativeWorldProject.ValidateAtmosphere(world,ReadEntry(entry));
-            project.Entries.Add(SafeHouseNativeWorldProject.AtmosphereKey(region,world),contents);
+            if (regions.Count == 2 && !SafeHouseNativeWorldProject.IndependentAtmosphere(id,contents))
+                throw new InvalidDataException("A shared environment cannot target a menu, native object or water group.");
+            // The archive declares one common profile. Give each declared edition
+            // an independent working copy so later edits never change its peer.
+            foreach (var region in regions)
+                project.Entries.Add(SafeHouseNativeWorldProject.AtmosphereKey(Text(region)!,world),contents.ToArray());
         }
         if (project.Entries.Count==0) return null;
         var cover=zip.GetEntry(SafeHouseModCover.EntryName);

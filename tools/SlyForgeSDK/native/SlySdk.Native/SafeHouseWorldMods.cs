@@ -14,7 +14,7 @@ internal static class SafeHouseWorldMods
         JsonObject metadata, IReadOnlyDictionary<string, byte[]> replacements, string destination,
         CancellationToken cancellationToken = default, byte[]? cover = null,
         IReadOnlyList<SafeHouseSpliceScripts.Draft>? scripts = null, IReadOnlyDictionary<string, byte[]>? assetEntries = null,
-        IReadOnlyList<SafeHouseNativeWorldProject.Snapshot>? nativeWorlds = null)
+        IReadOnlyList<SafeHouseNativeWorldProject.Snapshot>? nativeWorlds = null, bool? shareAtmosphere = null)
     {
         scripts ??= [];
         nativeWorlds ??= [];
@@ -37,11 +37,18 @@ internal static class SafeHouseWorldMods
                 throw new InvalidDataException($"Both Map Editor and the SDK script workspace changed '{script.Origin.PartPath}'. Combine those changes in one editor before exporting.");
         }
         var sourceManifest = (JsonObject)metadata.DeepClone();
-        // Only authored gadget definitions and RC assets use the same contract on both discs.
-        // Native world parts, stock overrides and rig replacements remain edition-bound.
-        var portable = drafts.Count == 0 && scripts.Count == 0 && nativeWorlds.Count == 0 && replacements.Count == 0 &&
-            gameplayFiles.All(file => file.Path.StartsWith("files/Gadgets/Definitions/", StringComparison.Ordinal)
-                || file.Path is "files/vehicles.json" or "files/assets/models/vehicles/rc-custom.glb");
+        // Preserve the established gadget / RC rules. Only a pure environment
+        // overlay may use the common record table, never an object or texture.
+        var standalone = drafts.Count == 0 && scripts.Count == 0 && nativeWorlds.Count == 0 && replacements.Count == 0;
+        var shared = shareAtmosphere != false && standalone && gameplayFiles.Length > 0 &&
+            gameplayFiles.All(file => file.Path.StartsWith("files/levels/", StringComparison.Ordinal) &&
+                file.Path.EndsWith("/atmosphere.json", StringComparison.Ordinal)) &&
+            SafeHouseNativeWorldProject.CanShareAtmosphere(game, metadata, assetEntries);
+        if (shareAtmosphere == true && !shared)
+            throw new InvalidDataException("The level environment changed. Check both editions before exporting.");
+        var portable = shared || standalone && gameplayFiles.All(file =>
+            file.Path.StartsWith("files/Gadgets/Definitions/", StringComparison.Ordinal)
+            || file.Path is "files/vehicles.json" or "files/assets/models/vehicles/rc-custom.glb");
         if (!portable || metadata["regions"] is not JsonArray { Count: 2 } regions ||
             !regions.Select(value => value?.ToString()).Order(StringComparer.Ordinal).SequenceEqual(["Europe", "USA"]))
             sourceManifest["regions"] = new JsonArray(game.Region);

@@ -149,6 +149,98 @@ internal sealed partial class LevelDesignWindow
 
 public partial class MainWindow
 {
+    private static async Task SmokeSharedEnvironment(string output)
+    {
+        static void Check(bool ok,string message) { if (!ok) throw new InvalidDataException(message); }
+        // Metadata only. Record 1 (sampler_menu) has no extracted world path.
+        var codes = ("i_trainer v_ext v_canal v_apt v_gauntlet v_interpol o_ext o_quarry o_arena o_cave_a " +
+            "o_cave_b o_bar o_cave_murray h_ext h_hotel h_hangar_a h_hangar_b h_hangar_c h_sewer h_dogfight " +
+            "h_hack c_ext c_intro c_flashback c_forest c_apt c_hall_a c_hall_b c_tilt_hall p_ext p_at_sea " +
+            "p_dive p_island_map m_ext m_underwater m_vault m_gauntlet m_boss").Split(' ');
+        var worlds = codes.Select((code,i) => new World(i+2,code)).Prepend(new World(0,"dvd_menu")).ToArray();
+        var pal = new Game("","","Europe",null,worlds);
+        var usa = pal with { Region="USA" };
+        var changed = usa with { Worlds=worlds.Select(w => w.Record==4 ? w with { Code="other" } : w).ToArray() };
+        var data = Encoding.UTF8.GetBytes("""{"version":1,"world":4,"sky":true,"exposure":0.2,"fog":true,"water":true,"waterOid":0,"waterGroup":-1,"waterCenter":[1,2,3],"waterHalfSize":[500,250]}""");
+        var canal = worlds.Single(w => w.Record==4);
+        var street = worlds.Single(w => w.Record==3);
+        foreach (var owner in new[] {pal,usa})
+        {
+            var project = ProjectArchive.Create("Common sky","Studio QA","Atmosphere only");
+            var peer = owner==pal ? usa : pal;
+            AtmosphereStore.CaptureAtmosphere(project,owner,canal,data);
+            AtmosphereStore.CaptureAtmosphere(project,owner,street,Encoding.UTF8.GetBytes("""{"version":1,"world":3,"moon":true}"""));
+            bool Share(Game game,ProjectArchive p) => AtmosphereStore.CanShareAtmosphere(game,p.Manifest,p.Entries);
+            Check(Share(owner,project) && !Share(changed,project) &&
+                !Share(owner with { Worlds=worlds.SkipLast(1).ToArray() },project) &&
+                !AtmosphereStore.CanShareAtmosphere(owner,project.Manifest,project.Entries,[pal,changed]),
+                "Unverified world table accepted or known world table rejected.");
+            var file=Path.Combine(output,"common-"+owner.Region+".sly3mod");
+            await SafeHouseWorldMods.Build(owner,[],project.Manifest,new Dictionary<string,byte[]>(),file,assetEntries:project.Entries);
+            Check(project.Entries.Count==2 && !AtmosphereStore.HasAtmosphere(project,peer) &&
+                project.Regions.SequenceEqual(["Europe","USA"]),"An export changed the source project.");
+            using (var zip=ZipFile.OpenRead(file))
+            {
+                Check(zip.Entries.Count==3 && zip.GetEntry("files/levels/3/atmosphere.json")!=null &&
+                    zip.GetEntry("files/levels/4/atmosphere.json")!=null,"Unexpected package contents.");
+                using var header=zip.GetEntry("mod.json")!.Open();
+                var doc=JsonNode.Parse(header)!.AsObject();
+                Check(doc["format_version"]!.GetValue<int>()==1 && doc["worlds"] is JsonArray { Count:0 } &&
+                    !doc.ContainsKey("runtime") && !doc.ContainsKey("files_format"),"Expected a classic environment.");
+            }
+            var restored=ProjectDisk.Open(file).Archive;
+            Check(restored.Regions.SequenceEqual(["Europe","USA"]) && Share(peer,restored) &&
+                new[]{pal,usa}.All(game => AtmosphereStore.LoadAtmosphere(restored,game,canal)!.SequenceEqual(data)),
+                "Common environment failed to reopen.");
+            AtmosphereStore.RemoveAtmosphere(restored,peer,street);
+            Check(!Share(owner,restored) && !Share(peer,restored),"Partial profile sets were merged.");
+            var other=project.Snapshot();
+            AtmosphereStore.CaptureAtmosphere(other,peer,canal,Encoding.UTF8.GetBytes("""{"version":1,"world":4,"sky":false}"""));
+            Check(!Share(owner,other),"An explicit profile was overwritten.");
+            var restricted=project.Snapshot();
+            restricted.Manifest["regions"]=new JsonArray(owner.Region);
+            Check(!Share(owner,restricted),"An explicit edition was widened.");
+            var menu=project.Snapshot();
+            AtmosphereStore.CaptureAtmosphere(menu,owner,worlds[0],Encoding.UTF8.GetBytes("""{"version":1,"world":0,"sky":true}"""));
+            Check(!Share(owner,menu),"A menu was treated as a shared level.");
+            var mixed=project.Snapshot();
+            mixed.Entries[$"editor/native-worlds/{peer.Region}/004/mod.json"]=Encoding.UTF8.GetBytes("{}");
+            Check(!Share(owner,mixed),"A native object snapshot was treated as common.");
+            var single=Path.Combine(output,"bound-"+owner.Region+".sly3mod");
+            foreach (var placement in new[] { """{"waterOid":45}""", """{"waterGroup":0}""",
+                """{"waterAreas":[1,2,3,200,300]}""" })
+            {
+                var bound=project.Snapshot();
+                var profile=JsonNode.Parse(placement)!.AsObject();
+                profile["version"]=1;
+                profile["world"]=4;
+                profile["water"]=true;
+                AtmosphereStore.CaptureAtmosphere(bound,owner,canal,JsonSerializer.SerializeToUtf8Bytes(profile));
+                Check(!Share(owner,bound),"An edition-specific water placement was shared.");
+                await SafeHouseWorldMods.Build(owner,[],bound.Manifest,new Dictionary<string,byte[]>(),single,assetEntries:bound.Entries);
+                Check(ProjectDisk.Open(single).Archive.Regions.SequenceEqual([owner.Region]),"Water placement lost its region.");
+            }
+            // A changed region label alone cannot turn a native placement into a shared profile.
+            var forged=Path.Combine(output,"invalid-"+owner.Region+".sly3mod");
+            File.Copy(single,forged);
+            using (var zip=ZipFile.Open(forged,ZipArchiveMode.Update))
+            {
+                var old=zip.GetEntry("mod.json")!;
+                JsonObject header;
+                using (var input=old.Open()) header=JsonNode.Parse(input)!.AsObject();
+                old.Delete();
+                header["regions"]=new JsonArray("Europe","USA");
+                using var target=zip.CreateEntry("mod.json").Open();
+                JsonSerializer.Serialize(target,header);
+            }
+            bool rejected=false;
+            try { ProjectArchive.Load(forged); }
+            catch (InvalidDataException) { rejected=true; }
+            Check(rejected,"A relabelled water placement reopened as universal.");
+            File.Delete(forged);
+        }
+    }
+
     private async Task SmokeWaterLight(string output,string[] parameters)
     {
         if (Directory.EnumerateFileSystemEntries(output).Any()) throw new IOException("New output directory required.");
@@ -238,6 +330,8 @@ public partial class MainWindow
         AtmosphereStore.RemoveAtmosphere(original,usa,canal);
         Check(!AtmosphereStore.HasAtmosphere(original,usa) && AtmosphereStore.HasAtmosphere(original,pal,canal),"Removing one region affected another.");
         proof.Add("PASS original PAL + USA, independent profiles, classic export, reopen, selective removal");
+        await SmokeSharedEnvironment(output);
+        proof.Add("PASS one classic environment for PAL and USA, isolated region-bound edits and water references");
         bool legacy=parameters is [_,_,"legacy"];
         if (parameters.Length==2 || legacy)
         {
