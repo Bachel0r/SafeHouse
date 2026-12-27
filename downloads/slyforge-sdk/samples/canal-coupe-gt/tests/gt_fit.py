@@ -42,7 +42,7 @@ def world_matrices(doc):
         yield node, world
 
 
-def points(doc, glb, dash=None):
+def points(doc, glb, dash=None, lamps=None):
     """Read closed-door rest geometry, including the authored hinge basis."""
     data = memoryview(glb)[28 + struct.unpack_from('<I', glb, 12)[0]:]
     wheels = {prefix + axle + side for prefix in ('wheel_', 'hub_')
@@ -64,7 +64,8 @@ def points(doc, glb, dash=None):
             for j in range(acc['count']):
                 x, y, z = struct.unpack_from('<fff', data, start + j * view.get('byteStride', 12))
                 vertices.append(tuple(a*x + b*y + c*z + t for a, b, c, t in world[:3]))
-            if dash is not None and name == 'instrument_panel':
+            target = {'instrument_panel': dash, 'matrix_headlamps': lamps}.get(name)
+            if target is not None:
                 if 'indices' in prim:
                     idx = doc['accessors'][prim['indices']]
                     source = doc['bufferViews'][idx['bufferView']]
@@ -75,13 +76,47 @@ def points(doc, glb, dash=None):
                 else:
                     order = range(len(vertices) - first)
                 for j in range(0, len(order), 3):
-                    dash.append(tuple(vertices[first + order[j + k]] for k in range(3)))
+                    target.append(tuple(vertices[first + order[j + k]] for k in range(3)))
         yield name, vertices
 
 
 def shaft(v):
     x, y, z = v
     return x, .96 * y + .28 * z, -.28 * y + .96 * z
+
+
+def depth_at(x, y, a, b, c, det):
+    """Z of a triangle at (x, y), or None outside the projected triangle."""
+    u = ((b[1]-c[1])*(x-c[0]) + (c[0]-b[0])*(y-c[1])) / det
+    v = ((c[1]-a[1])*(x-c[0]) + (a[0]-c[0])*(y-c[1])) / det
+    w = 1-u-v
+    if min(u, v, w) >= -1e-6:
+        return u*a[2]+v*b[2]+w*c[2]
+
+
+def lens_clearances(lamps, mounts):
+    """Cast back along GLB +Z to the actual glass surface at each light mount."""
+    gaps = {}
+    for side, sign in [('left', -1), ('right', 1)]:
+        main = 'headlight_' + side
+        if not 0 < sign * mounts[main][0] < sign * mounts[main + '_aux'][0]:
+            raise ValueError(f'Swapped or overlapping lights at {side}')
+        for name in (main, main + '_aux'):
+            x, y, z = mounts[name]
+            front = -math.inf
+            for a, b, c in lamps:
+                det = (b[1]-c[1])*(a[0]-c[0]) + (c[0]-b[0])*(a[1]-c[1])
+                if abs(det) < 1e-12:
+                    continue
+                hit = depth_at(x, y, a, b, c, det)
+                if hit is not None:
+                    front = max(front, hit)
+            # A small offset prevents depth fighting. A buried source, a
+            # detached source or a ray that misses the housing must fail.
+            gaps[name] = z-front
+            if not 0 <= gaps[name] <= .012:
+                raise ValueError(f'{name} is {gaps[name]*1000:.2f} mm from the front lens')
+    return gaps
 
 
 def occluded(dash, pivot, tip):
@@ -102,10 +137,8 @@ def occluded(dash, pivot, tip):
             x = r * (tip[0] * math.cos(t) - tip[1] * math.sin(t))
             y = r * (tip[0] * math.sin(t) + tip[1] * math.cos(t))
             for a, b, c, det in projected:
-                u = ((b[1]-c[1])*(x-c[0]) + (c[0]-b[0])*(y-c[1])) / det
-                v = ((c[1]-a[1])*(x-c[0]) + (a[0]-c[0])*(y-c[1])) / det
-                w = 1-u-v
-                if min(u, v, w) >= -1e-6 and u*a[2]+v*b[2]+w*c[2] < tip[2] - .0001:
+                hit = depth_at(x, y, a, b, c, det)
+                if hit is not None and hit < tip[2] - .0001:
                     blocked.append(angle)
                     break
     return dict(radiusM=radius, rays=242, blocked=len(blocked), affectedAnglesDeg=sorted(set(blocked)))
@@ -149,13 +182,13 @@ def check(path, settings):
     doc = read_glb(path)
     mounts = check_mounts(doc, vehicle['mounts'])
     pivots = {name: xyz for name, _, xyz in bindings(doc)}
-    cabin, dash = {}, []
+    cabin, dash, lamps = {}, [], []
     door_parts = {doc['nodes'][child]['name']: node['name'] for node in doc['nodes']
                   if node.get('name') in ('left_door_hinge', 'right_door_hinge')
                   for child in node['children']}
     radii = {'left_door_hinge': 0., 'right_door_hinge': 0.}
     left, right = 0., 0.
-    for name, group in points(doc, path.read_bytes(), dash):
+    for name, group in points(doc, path.read_bytes(), dash, lamps):
         left = min(left, min(p[0] for p in group))
         right = max(right, max(p[0] for p in group))
         if name in pivots:
@@ -211,7 +244,8 @@ def check(path, settings):
             c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
             floor.append(min(pivots[name][1] + c * y + s * z for _, y, z in cabin[name]))
         pedal_min[name] = min(floor)
-    return dict(entryGapM=clearance, entryBeyondDoorRadiusM=margins,
+    return dict(lensClearanceM=lens_clearances(lamps, mounts),
+                entryGapM=clearance, entryBeyondDoorRadiusM=margins,
                 gripSamples=len(gaps), maxGripVertexGapM=max(gaps),
                 needleStartDeg=rests, dialVisibility=visibility, lowestPedalYM=pedal_min)
 
