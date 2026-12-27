@@ -2882,6 +2882,7 @@ int RunGame(const GAMEOPTS& go)
             {
                 UpdateWorldLightsFromSw(psw.get());
                 sly3::UpdateModVehicleHeadlightDraw(psw.get());
+                PlaceHudCoinLights(scene, apalo);
 #ifdef SLY_RUNTIME_BEHAVIOR
                 slyforge::commands::lightingApi::publish();
                 slyforge::commands::environmentApi::publish();
