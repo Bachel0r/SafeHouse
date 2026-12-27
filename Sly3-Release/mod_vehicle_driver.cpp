@@ -450,6 +450,57 @@ struct PoseTransition
 };
 PoseTransition s_pose;
 
+#ifdef SLY_RUNTIME_BEHAVIOR
+// Share the reach between the torso and the arm. Turn about the support
+// above the ankles only as far as necessary for the palm to meet the handle.
+// The ordinary actor controller still owns the collision hull and floor.
+glm::mat4 DoorLean(const glm::vec3& handle, float phase)
+{
+    auto* player = s_reach.player;
+    const auto* arm = s_reach.rightArm;
+    if (!player || !arm || !arm->apxf[1] || !PxfObj(player)) return glm::mat4(1.f);
+    const auto* step = PstepFromLo(player);
+    if (!step) return glm::mat4(1.f);
+    const float weight = Ease(phase / .20f) * Ease((.74f - phase) / .16f);
+    if (weight <= 0.f) return glm::mat4(1.f);
+    const auto base = glm::vec3(PxfObj(player)->matWorld[3]);
+    const auto pivot = base + glm::vec3(0, 0, step->vecBase.z * .65f);
+    const auto a = glm::vec3(arm->apxf[1]->matWorld[3]) - pivot;
+    const auto b = handle - pivot;
+    const auto axis = glm::cross(a, b);
+    const float radius = arm->sUpper + arm->sLower - 3.f;
+    const float ab = glm::length(a) * glm::length(b);
+    if (!(ab > 1.f && radius > 1.f && glm::length(axis) > .01f)) return glm::mat4(1.f);
+    const float limit = (glm::dot(a, a) + glm::dot(b, b) - radius * radius) / (2.f * ab);
+    const float angle = std::acos(glm::clamp(glm::dot(a, b) / ab, -1.f, 1.f))
+        - std::acos(glm::clamp(limit, -1.f, 1.f));
+    if (!(angle > 0.f)) return glm::mat4(1.f);
+    const auto tilt = glm::mat4_cast(glm::angleAxis(weight * std::min(angle, glm::radians(27.f)), glm::normalize(axis)));
+    const auto lean = glm::translate(glm::translate(glm::mat4(1.f), pivot) * tilt, -pivot);
+    const auto inverse = glm::inverse(lean);
+    // Keep the original ankle targets planted as weight moves onto the
+    // forward leg. PoseTransition restores the animated locals after drawing.
+    for (auto& pair : player->apair)
+    {
+        XF* anchor = pair.apxf[0];
+        if (!anchor || !anchor->pxfRef || (anchor->tag != 0x2a && anchor->tag != 0x2b) ||
+            !pair.apxf[1] || !pair.apxf[2] || !pair.apxf[3] || !(pair.sUpper > .2f && pair.sLower > .2f)) continue;
+        auto* position = anchor;
+        while (position->pxfRef && position->kind != 1) position = position->pxfRef;
+        if (!position->pxfRef || position->tag != anchor->tag) position = anchor;
+        if (position == PxfObj(player) || position == PxfPos(player) || position == PxfRot(player)) continue;
+        const auto delta = glm::vec3(inverse * anchor->matWorld[3] - anchor->matWorld[3]);
+        const float twist = pair.gWeight;
+        position->mat[3] += glm::vec4(glm::inverse(glm::mat3(position->pxfRef->matWorld)) * delta, 0);
+        UpdateXfWorlds(player);
+        SolveAloPair(player, &pair);
+        pair.gWeight = twist;
+    }
+    UpdateAloHierarchyWorlds(player);
+    return lean;
+}
+#endif
+
 void ApplyDoorHandleReach(const glm::vec3& handle, float phase)
 {
     auto& reach = s_reach;
@@ -460,7 +511,8 @@ void ApplyDoorHandleReach(const glm::vec3& handle, float phase)
     XF* upper = pair.apxf[1];
     XF* lower = pair.apxf[2];
     XF* end = pair.apxf[3];
-    const float weight = Ease(phase / (reach.staged ? .21f : .35f)) * Ease((1.0f - phase) / .23f);
+    const float weight = reach.staged ? Ease(phase / .20f) * Ease((.74f - phase) / .16f)
+                                     : Ease(phase / .35f) * Ease((1.0f - phase) / .23f);
     if (weight <= 0.0f) return;
     const glm::vec3 hand = glm::vec3(end->matWorld * glm::vec4(pair.vecB0, 1));
     const glm::vec3 shoulder = glm::vec3(upper->matWorld[3]);
@@ -864,7 +916,8 @@ void UpdateModVehicleDriver(SW* world)
                     const float turn = Ease(phase / .22f) * Ease((1.f - phase) / .52f);
                     auto facing = BlendOrientation(root, s_reach.facing, turn);
                     facing[3] = root[3];
-                    const auto delta = facing * glm::inverse(root);
+                    const auto turnFrame = facing * glm::inverse(root);
+                    const auto delta = turnFrame * DoorLean(glm::vec3(glm::inverse(turnFrame) * handle[3]), phase);
                     ApplyDoorHandleReach(glm::vec3(glm::inverse(delta) * handle[3]), phase);
                     PlaceAttachedBones(s_reach.player, s_reach.player, delta);
                 }
