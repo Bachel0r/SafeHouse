@@ -1224,6 +1224,14 @@ CRef RefOptionImpl(int bifk, BASIC* pbasic, int optid, const CRef* pref)
     }
     // Sly 3's BIF 125 uses the challenge manager's class 0xC6 option table.
     const int challengeOption = pbasic == &s_cmbasic && bifk == 111 ? EopidFromOptid(0xC6, optid) : -1;
+    // EOPID 1459 is the manager's float at +0x1C. Air Time reads it on each
+    // reservoir break before resetting the clock for the next one.
+    if (challengeOption == 1459)
+    {
+        CRef r;
+        r.SetF32(GChallengeValue3());
+        return r;
+    }
     if (optid2 < 0 && pbasic && !dynamic_cast<LO*>(pbasic) && optid != 983 && optid != 1003 && optid != 1005 && optid != 1006 &&
         optid != 759 && challengeOption != 1458 && challengeOption != 1465)
     {
