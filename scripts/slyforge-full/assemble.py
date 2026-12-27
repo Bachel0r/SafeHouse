@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 import zipfile
+import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "slyforge"))
@@ -342,21 +343,32 @@ def payload(links):
 
 def bootstrap(records):
     # Pin every input used by the installer directly in the setup program.
-    fields = {"Manifest": sha(DATA / "files.tsv"), "AppHash": sha(DATA / "Studio.zip"),
+    project = wb.SDK / "native/SlySdk.Native/SlySdk.Native.csproj"
+    version = ET.parse(project).findtext("PropertyGroup/Version", "")
+    checked(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) and
+            tuple(map(int, version.split("."))) >= (1, 1, 0), "Studio version for Windows Apps")
+    fields = {"Version": version, "Manifest": sha(DATA / "files.tsv"), "AppHash": sha(DATA / "Studio.zip"),
               "BlenderHash": sha(DATA / (BLENDER + ".zip")), "BlenderRoot": BLENDER,
               "NetHash": sha(DATA / DOTNET), "NetFile": DOTNET, "ShortRevision": SHA[:10]}
     generated = WORK / "Constants.cs"
-    generated.write_text("internal static class Pins {\n" +
+    generated.write_text(f'[assembly:System.Reflection.AssemblyFileVersion("{version}.0")]\n' +
+        '[assembly:System.Reflection.AssemblyProduct("SlyForge Studio")]\n' +
+        "internal static class Pins {\n" +
         "".join(f' internal const string {key} = "{value}";\n' for key, value in fields.items()) +
         f" internal const long Space = {sum(int(row[1]) for row in records.values()) + 256 * 1024**2}L;\n" +
         f" internal const int Longest = {max(len(row[4]) for row in records.values())};\n" +
         f" internal const int Count = {len(records)};\n" + "}\n", encoding="utf-8")
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    wb.run(compiler, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/codepage:65001",
+    common = ["/nologo", "/platform:x64", "/optimize+", "/codepage:65001",
+              "/reference:System.IO.Compression.dll", "/reference:System.Windows.Forms.dll",
+              "/reference:System.Drawing.dll", "/reference:Microsoft.CSharp.dll",
+              generated, HERE / "Setup.cs", HERE / "StudioMaintenance.cs", HERE / "StudioShell.cs"]
+    wb.run(compiler, "/target:winexe", f"/out:{KIT / 'Setup.exe'}",
            f"/win32icon:{wb.SDK / 'src/media/slyforge-app.ico'}",
-           f"/resource:{wb.SDK / 'src/media/slyforge-app.ico'},SlyForge.ico",
-           "/reference:System.IO.Compression.dll", "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
-           "/reference:Microsoft.CSharp.dll", f"/out:{KIT / 'Setup.exe'}", generated, HERE / "Setup.cs")
+           f"/resource:{wb.SDK / 'src/media/slyforge-app.ico'},SlyForge.ico", *common)
+    # Test data and transaction failure injection never enter the product.
+    wb.run(compiler, "/target:exe", "/main:StudioMaintenanceChecks", "/define:STUDIO_FIXTURE",
+           f"/out:{WORK / 'StudioMaintenanceChecks.exe'}", *common, HERE / "StudioMaintenanceChecks.cs")
     amd64(KIT / "Setup.exe")
 
 
@@ -393,6 +405,8 @@ def smoke(folder):
     wb.run(folder / "Setup.exe", "--stage-check", cwd=folder, timeout=600)
     repeat = subprocess.run([folder / "Setup.exe", "--stage-check"], cwd=folder, timeout=25)
     checked(repeat.returncode == 1, "setup must preserve an existing installation")
+    wb.run(WORK / "StudioMaintenanceChecks.exe", cwd=WORK, timeout=180)
+    wb.note("Checked the complete ownership inventory and the isolated upgrade, rollback and removal scenarios.")
     wb.run("pwsh", "-NoProfile", "-NonInteractive", "-File", HERE / "Check.ps1", "-Stage", staged)
     for name in ("WorldEditor", "GuestRuntime"):
         path = staged / name / "Sly3-Release.exe"

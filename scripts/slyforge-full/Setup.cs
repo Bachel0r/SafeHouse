@@ -18,9 +18,7 @@ internal static class OfflineSetup
 {
     internal static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     internal static readonly string Payload = Path.Combine(Root, "Payload");
-    internal static readonly string Label = "SlyForge Studio Preview " + Pins.ShortRevision;
-    internal static readonly string Destination = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Label);
+    internal const string Label = "SlyForge Studio";
     internal static bool Dutch = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "nl";
     internal static string T(string nl, string en) { return Dutch ? nl : en; }
 
@@ -32,20 +30,31 @@ internal static class OfflineSetup
         if (!ok) throw new InvalidDataException(T("Controle mislukt voor ", "Check failed for ") + detail);
     }
 
-    private static string Hash(Stream stream)
+    internal static string Hash(Stream stream)
     {
         stream.Position = 0;
         using (var algorithm = SHA256.Create())
             return BitConverter.ToString(algorithm.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
     }
 
-    private static void CheckLocal(string path)
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFileAttributes(string name);
+
+    internal static void CheckLocal(string path)
     {
         string absolute = Path.GetFullPath(path);
-        Require(!absolute.StartsWith(@"\\", StringComparison.Ordinal), absolute);
-        for (string p = absolute; !String.IsNullOrEmpty(p); p = Path.GetDirectoryName(p))
-            if (Directory.Exists(p) || File.Exists(p))
-                Require((File.GetAttributes(p) & FileAttributes.ReparsePoint) == 0, p);
+        Require(absolute.Length < 248 && absolute.Length >= 3 && absolute[1] == ':' &&
+                absolute[2] == '\\' && absolute.IndexOf(':', 2) < 0, absolute);
+        var chain = new Stack<string>();
+        for (string p = absolute; !String.IsNullOrEmpty(p); p = Path.GetDirectoryName(p)) chain.Push(p);
+        foreach (string p in chain) {
+            uint attributes = GetFileAttributes(p);
+            if (attributes == UInt32.MaxValue) {
+                int error = Marshal.GetLastWin32Error();
+                Require(error == 2 || error == 3, p);
+            }
+            else Require((attributes & (uint)FileAttributes.ReparsePoint) == 0, p);
+        }
     }
 
     internal static FileStream OpenVerified(string file, string sha)
@@ -109,7 +118,7 @@ internal static class OfflineSetup
         }
     }
 
-    private static void Extract(string stage, Action<int> progress)
+    internal static void Extract(string stage, Action<int> progress)
     {
         using (var manifest = OpenVerified("files.tsv", Pins.Manifest))
         using (var reader = new StreamReader(manifest, Encoding.UTF8, true))
@@ -134,6 +143,7 @@ internal static class OfflineSetup
                 var entry = (fields[2] == "S" ? app : blender).GetEntry(fields[3]);
                 Require(entry != null && entry.Length == Int64.Parse(fields[1], CultureInfo.InvariantCulture), relative);
                 string directory = Path.GetDirectoryName(target);
+                CheckLocal(directory);
                 Directory.CreateDirectory(directory);
                 CheckLocal(directory);
                 using (var source = entry.Open())
@@ -149,7 +159,7 @@ internal static class OfflineSetup
         }
     }
 
-    internal static void Install(string destination, Action<int> progress)
+    private static void StageCheck(string destination, Action<int> progress)
     {
         CheckLocal(destination);
         Require(!Directory.Exists(destination) && !File.Exists(destination),
@@ -176,26 +186,30 @@ internal static class OfflineSetup
         }
     }
 
-    internal static void Shortcut()
+    internal static Task Apply(StudioMaintenance install, bool menu, bool desktop, IProgress<int> progress)
     {
-        string dir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-        CheckLocal(dir);
-        string final = Path.Combine(dir, Label + ".lnk");
-        string temp = Path.Combine(dir, "sf-" + Guid.NewGuid().ToString("N") + ".lnk");
-        Require(Directory.Exists(dir) && !File.Exists(final) && !File.Exists(temp), final);
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
-        dynamic shortcut = shell.CreateShortcut(temp);
-        shortcut.TargetPath = Path.Combine(Destination, "SlySdk.exe");
-        shortcut.WorkingDirectory = Destination;
-        shortcut.Description = Label;
-        shortcut.Save();
-        File.Move(temp, final);
+        // The Windows shortcut COM objects and the CI entry point both use STA.
+        var done = new TaskCompletionSource<bool>();
+        var worker = new System.Threading.Thread(delegate() {
+            try {
+                install.Install(menu, desktop, progress.Report, Extract);
+                done.SetResult(true);
+            }
+            catch (Exception problem) { done.SetException(problem); }
+        });
+        worker.SetApartmentState(System.Threading.ApartmentState.STA);
+        worker.Start();
+        return done.Task;
     }
 
     [STAThread]
     public static int Main(string[] args)
     {
         SetDefaultDllDirectories(0x800);
+        if (args.Length == 1 && args[0] == "--remove-worker") return StudioMaintenance.Uninstall(true);
+        if (String.Equals(Path.GetFileName(Application.ExecutablePath), StudioMaintenance.Uninstaller,
+                          StringComparison.OrdinalIgnoreCase))
+            return args.Length == 0 ? StudioMaintenance.Uninstall(false) : 2;
         if (args.Length != 0) {
             if (args.Length != 1 || (args[0] != "--stage-check" && args[0] != "--layout-check") ||
                 Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
@@ -216,7 +230,7 @@ internal static class OfflineSetup
                     return 0;
                 }
                 string stage = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"), "workbench", "stage-check");
-                Install(stage, delegate(int value) {});
+                StageCheck(stage, delegate(int value) {});
                 return 0;
             }
             catch (Exception issue) { Console.Error.WriteLine(issue); return 1; }
@@ -224,7 +238,11 @@ internal static class OfflineSetup
         PreviewWindow.EnableDisplayScaling();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new PreviewWindow());
+        try { Application.Run(new PreviewWindow(StudioMaintenance.Current())); }
+        catch (Exception issue) {
+            MessageBox.Show(issue.Message, Label, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return 1;
+        }
         return 0;
     }
 }
@@ -342,8 +360,11 @@ internal sealed class PreviewWindow : Form
     private readonly Label status = Line(Pale), value = Line(Gold);
     private readonly Track bar = new Track();
     private readonly CheckBox link = new CheckBox { Checked = true, ForeColor = Pale, AutoSize = false };
+    private readonly CheckBox desktopLink = new CheckBox { ForeColor = Pale, AutoSize = false };
     private readonly Button start = ActionButton(true), close = ActionButton(false), language = ActionButton(false);
     private readonly Dictionary<int, Font> fonts = new Dictionary<int, Font>();
+    private readonly StudioMaintenance maintenance;
+    private readonly bool updating, canMenu, canDesktop;
     private readonly string displayPath;
     private readonly bool layoutOnly;
     private bool desktop, busy, finished, layingOut;
@@ -366,11 +387,20 @@ internal sealed class PreviewWindow : Form
         return button;
     }
 
-    internal PreviewWindow() : this(0, OfflineSetup.HasDesktop(), OfflineSetup.Destination) { }
+    internal PreviewWindow(StudioMaintenance plan) : this(0, OfflineSetup.HasDesktop(), plan.Root,
+        plan.Updating, plan.MenuAvailable, plan.DesktopAvailable)
+    {
+        maintenance = plan;
+    }
 
-    private PreviewWindow(int testDpi, bool available, string path)
+    private PreviewWindow(int testDpi, bool available, string path, bool update = false,
+                          bool menuAvailable = true, bool desktopAvailable = true)
     {
         layoutOnly = testDpi > 0;
+        updating = update;
+        canMenu = menuAvailable;
+        canDesktop = desktopAvailable;
+        link.Checked = canMenu;
         desktop = available;
         displayPath = path;
         AutoScaleMode = AutoScaleMode.None;
@@ -390,19 +420,23 @@ internal sealed class PreviewWindow : Form
         link.UseVisualStyleBackColor = false;
         link.BackColor = Ink;
         link.Cursor = Cursors.Hand;
+        desktopLink.UseVisualStyleBackColor = false;
+        desktopLink.BackColor = Ink;
+        desktopLink.Cursor = Cursors.Hand;
         Controls.Add(canvas);
         canvas.Controls.AddRange(new Control[] { scroll, footer });
         scroll.Controls.Add(page);
-        page.Controls.AddRange(new Control[] { hero, intro, folder, note, link });
+        page.Controls.AddRange(new Control[] { hero, intro, folder, note, link, desktopLink });
         hero.Controls.AddRange(new Control[] { title, edition, language });
         folder.Controls.AddRange(new Control[] { caption, size, location });
         footer.Controls.AddRange(new Control[] { status, value, bar, close, start });
-        scroll.TabIndex = 0; footer.TabIndex = 1; hero.TabIndex = 0; link.TabIndex = 1;
+        scroll.TabIndex = 0; footer.TabIndex = 1; hero.TabIndex = 0; link.TabIndex = 1; desktopLink.TabIndex = 2;
         language.TabIndex = 0; close.TabIndex = 0; start.TabIndex = 1;
         AcceptButton = start;
         CancelButton = close;
         language.Enter += delegate { scroll.ScrollControlIntoView(language); };
         link.Enter += delegate { scroll.ScrollControlIntoView(link); };
+        desktopLink.Enter += delegate { scroll.ScrollControlIntoView(desktopLink); };
         language.Click += delegate {
             OfflineSetup.Dutch = !OfflineSetup.Dutch;
             RefreshCopy();
@@ -417,8 +451,8 @@ internal sealed class PreviewWindow : Form
             using (var screen = Graphics.FromHwnd(IntPtr.Zero)) testDpi = (int)Math.Round(screen.DpiX);
         Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
         SetMetrics(testDpi, area);
-        ClientSize = layoutOnly ? new Size(Px(640), Px(502)) :
-            new Size(Math.Min(Px(640), area.Width - Px(36)), Math.Min(Px(502), area.Height - Px(66)));
+        ClientSize = layoutOnly ? new Size(Px(640), Px(552)) :
+            new Size(Math.Min(Px(640), area.Width - Px(36)), Math.Min(Px(552), area.Height - Px(66)));
         canvas.ClientSizeChanged += delegate { Arrange(); };
         RefreshCopy();
     }
@@ -485,21 +519,31 @@ internal sealed class PreviewWindow : Form
         Text = "SlyForge Studio  ·  " + T("Installatie", "Setup");
         language.Text = T("&EN", "&NL");
         language.AccessibleName = T("Switch to English", "Overschakelen naar Nederlands");
-        intro.Text = T("Installeer Studio, Blender 4.5.18 en de testomgeving. Om te spelen heb je eigen speldata nodig.",
-                       "Install Studio, Blender 4.5.18 and the playtest host. To play, you need your own game data.");
+        intro.Text = updating ?
+            T("Werk Studio op deze locatie bij. Sluit Studio, Blender en alle testvensters voordat je begint.",
+              "Update Studio in this folder. Close Studio, Blender and all playtest windows before you begin.") :
+            T("Installeer Studio, Blender 4.5.18 en de testomgeving. Om te spelen heb je eigen speldata nodig.",
+              "Install Studio, Blender 4.5.18 and the playtest host. To play, you need your own game data.");
         caption.Text = T("INSTALLATIEMAP", "INSTALL FOLDER");
         decimal gb = Math.Ceiling(Pins.Space / 100000000m) / 10m;
         size.Text = gb.ToString("0.0", CultureInfo.GetCultureInfo(T("nl-NL", "en-US"))) +
             T(" GB nodig", " GB required");
         location.AccessibleName = displayPath;
-        note.Text = T("Je bestaande installaties en projecten blijven behouden.",
-                      "Your existing installations and projects stay in place.");
-        link.Text = T("&Snelkoppeling in het startmenu maken", "Add a &Start menu shortcut");
+        note.Text = updating ?
+            T("Je projecten en koppelingen blijven behouden. De vorige versie gaat naar een herstelmap.",
+              "Your projects and shortcuts stay in place. The previous version goes into a recovery folder.") :
+            T("Je kunt Studio later via Windows-instellingen onder Apps verwijderen.",
+              "You can remove Studio later under Apps in Windows Settings.");
+        link.Text = canMenu ? T("Koppeling in het &startmenu toevoegen", "Add a &Start menu shortcut") :
+            T("Startmenu blijft ongewijzigd", "Start menu left unchanged");
+        desktopLink.Text = canDesktop ? T("&Bureaubladkoppeling toevoegen", "Add a &desktop shortcut") :
+            T("Bureaublad blijft ongewijzigd", "Desktop left unchanged");
         close.Text = T("Sl&uiten", "&Close");
         start.Text = finished ? T("Studio &openen", "&Open Studio") :
-                     busy ? T("Bezig…", "Working…") : T("&Installeren", "&Install");
+                     busy ? T("Bezig…", "Working…") : updating ? T("Bij&werken", "&Update") : T("&Installeren", "&Install");
         language.Enabled = close.Enabled = start.Enabled = !busy;
-        link.Enabled = !busy && !finished;
+        desktopLink.Enabled = canDesktop && !busy && !finished;
+        link.Enabled = canMenu && !busy && !finished;
         start.BackColor = busy ? Border : Gold;
         bar.AccessibleName = T("Voortgang van de installatie", "Installation progress");
         status.ForeColor = phase == Phase.Interrupted ? Gold : finished ? Mint : Pale;
@@ -597,7 +641,9 @@ internal sealed class PreviewWindow : Form
         folder.SetBounds(edge, y, w, cardHeight);
         y = Paragraph(note, edge, folder.Bottom + Px(9), w) + Px(compact ? 6 : 12);
         link.SetBounds(edge, y, w, Math.Max(Px(30), link.GetPreferredSize(new Size(w, 0)).Height + Px(3)));
-        return link.Bottom + space;
+        desktopLink.SetBounds(edge, link.Bottom + Px(2), w,
+            Math.Max(Px(30), desktopLink.GetPreferredSize(new Size(w, 0)).Height + Px(3)));
+        return desktopLink.Bottom + space;
     }
 
     private void Arrange()
@@ -646,21 +692,16 @@ internal sealed class PreviewWindow : Form
     {
         if (busy) return;
         if (finished) {
-            Process.Start(new ProcessStartInfo(Path.Combine(OfflineSetup.Destination, "SlySdk.exe")) {
-                WorkingDirectory = OfflineSetup.Destination, UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(Path.Combine(displayPath, "SlySdk.exe")) {
+                WorkingDirectory = displayPath, UseShellExecute = true });
             Close();
-            return;
-        }
-        string path = OfflineSetup.Destination;
-        if (Directory.Exists(path) || File.Exists(path)) {
-            MessageBox.Show(this, T("Deze map bestaat al. De huidige installatie blijft behouden.",
-                "This folder already exists. The existing installation was preserved."), Text);
             return;
         }
         busy = true;
         phase = Phase.Ready;
         RefreshCopy();
         try {
+            maintenance.Preflight();
             if (!OfflineSetup.HasDesktop()) {
                 string request = T("Microsoft .NET 9 Desktop x64 ontbreekt. Wil je het meegeleverde Microsoft-installatieprogramma openen? Dit kan Windows wijzigen en om beheerdersrechten vragen.",
                     "Microsoft .NET 9 Desktop x64 is missing. Open the included Microsoft installer? This can change Windows and request administrator privileges.");
@@ -674,16 +715,13 @@ internal sealed class PreviewWindow : Form
             phase = Phase.Installing;
             RefreshCopy();
             IProgress<int> progress = new Progress<int>(p => { if (phase == Phase.Installing) SetProgress(p); });
-            await Task.Run(() => OfflineSetup.Install(path, progress.Report));
+            bool menu = link.Checked, onDesktop = desktopLink.Checked;
+            await OfflineSetup.Apply(maintenance, menu, onDesktop, progress);
             finished = true;
             phase = Phase.Complete;
-            if (link.Checked) {
-                try { OfflineSetup.Shortcut(); }
-                catch (Exception issue) {
-                    MessageBox.Show(this, T("De snelkoppeling is overgeslagen.", "The shortcut was skipped.") +
-                        Environment.NewLine + issue.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-            }
+            if (maintenance.Backup != null)
+                MessageBox.Show(this, T("De vorige map is bewaard in ", "The previous folder was kept in ") +
+                    maintenance.Backup, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception issue) {
             phase = Phase.Interrupted;
@@ -737,13 +775,14 @@ internal sealed class PreviewWindow : Form
         PerformLayout();
         Application.DoEvents();
         Verify(Visible && canvas.Visible && footer.Visible && start.Visible && close.Visible &&
-               language.Visible && link.Visible, "required controls");
+               language.Visible && link.Visible && desktopLink.Visible, "required controls");
         Verify(footer.Bottom == canvas.Height && scroll.Height == footer.Top && !scroll.HorizontalScroll.Visible,
                "footer or scroll area");
         Verify(!hero.MarkBounds.IntersectsWith(title.Bounds) && hero.ClientRectangle.Contains(hero.MarkBounds),
                "brand placement");
         Verify(AcceptButton == start && CancelButton == close && !bar.TabStop && start.Enabled == !busy &&
-               close.Enabled == !busy && language.Enabled == !busy && link.Enabled == (!busy && !finished),
+               close.Enabled == !busy && language.Enabled == !busy && link.Enabled == (canMenu && !busy && !finished) &&
+               desktopLink.Enabled == (canDesktop && !busy && !finished),
                "button states");
         Verify(bar.Visible == (state == Phase.Installing || finished) && value.Visible == bar.Visible &&
                bar.Percent == (finished ? 100 : state == Phase.Installing ? 64 : 0), "progress state");
@@ -752,9 +791,9 @@ internal sealed class PreviewWindow : Form
         string prefix = (OfflineSetup.Dutch ? "nl-" : "en-") + name;
         SaveView(directory, prefix);
         if (scroll.VerticalScroll.Visible) {
-            scroll.ScrollControlIntoView(link);
+            scroll.ScrollControlIntoView(desktopLink);
             Application.DoEvents();
-            var visible = scroll.RectangleToClient(link.RectangleToScreen(link.ClientRectangle));
+            var visible = scroll.RectangleToClient(desktopLink.RectangleToScreen(desktopLink.ClientRectangle));
             Verify(scroll.ClientRectangle.Contains(visible), "unreachable shortcut option");
             SaveView(directory, prefix + "-details");
             scroll.AutoScrollPosition = Point.Empty;
@@ -784,7 +823,7 @@ internal sealed class PreviewWindow : Form
             OfflineSetup.Dutch = nl;
             using (var preview = new PreviewWindow(96, true, sample)) {
                 preview.Show();
-                preview.Snapshot(directory, "ready-100", 640, 502, Phase.Ready, true);
+                preview.Snapshot(directory, "ready-100", 640, 552, Phase.Ready, true);
                 string original = preview.start.Text;
                 preview.language.PerformClick();
                 Verify(OfflineSetup.Dutch != nl && preview.start.Text != original, "language switch");
@@ -793,9 +832,15 @@ internal sealed class PreviewWindow : Form
                 preview.Snapshot(directory, "runtime-100", 388, 506, Phase.Ready, false);
                 preview.Snapshot(directory, "small-100", 360, 316, Phase.Interrupted, true);
             }
-            using (var preview = new PreviewWindow(144, true, sample)) {
+            using (var preview = new PreviewWindow(96, true, sample, true, true, false)) {
                 preview.Show();
-                preview.Snapshot(directory, "progress-150", 588, 478, Phase.Installing, true);
+                preview.Snapshot(directory, "update-100", 640, 552, Phase.Ready, true);
+                Verify(preview.start.Text == T("Bij&werken", "&Update"), "update action");
+                Verify(!preview.desktopLink.Enabled && !preview.desktopLink.Checked, "redirected desktop");
+            }
+            using (var preview = new PreviewWindow(144, true, sample, true)) {
+                preview.Show();
+                preview.Snapshot(directory, "progress-150", 588, 516, Phase.Installing, true);
             }
             using (var preview = new PreviewWindow(192, true,
                 Path.Combine(@"C:\Users\AlexandraSampleAccount\AppData\Local\Programs", OfflineSetup.Label))) {

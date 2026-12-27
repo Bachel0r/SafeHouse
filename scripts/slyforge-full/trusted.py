@@ -102,7 +102,7 @@ def collect(workflow, requested, names):
 
 check(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
       and os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
-      and BRANCH in ("main", "feature/slyforge-astra-studio") and os.environ["GITHUB_REF"] == "refs/heads/" + BRANCH
+      and BRANCH in ("main", "feature/slyforge-studio-update") and os.environ["GITHUB_REF"] == "refs/heads/" + BRANCH
       and re.fullmatch(r"[0-9a-f]{40}", SHA), "Use the trusted Windows assembly workflow")
 ROOT.mkdir()
 provenance = {"repository": REPO, "commit": SHA, "branch": BRANCH}
