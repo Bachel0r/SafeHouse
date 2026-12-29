@@ -29,6 +29,7 @@
 #include "texmod.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "../platform/shader_packs.h"
+#include "../platform/sly3_material_support.h"
 namespace slyforge::packs { void configureMaterials(const std::filesystem::path&); }
 #endif
 #include "region.h"
@@ -478,7 +479,11 @@ static int GlSelfTestCommand(const std::string& out)
     const GLenum errInit = glGetError();
     if (errInit != GL_NO_ERROR) std::printf("gl-selftest: GL error 0x%x after the renderer's start\n", unsigned(errInit));
     // (a program that did not build: the game would fall back to a variant, which is not what Play is meant to run)
-    const int cShaderErrors = g_cShaderErrors;
+    int cShaderErrors = g_cShaderErrors;
+#ifdef SLY_RUNTIME_BEHAVIOR
+    // (the mod materials' program too, which the game builds only for a mod that needs it)
+    if (slyforge::packs::materialAtlasShader && !FBuildGlobMaterial()) cShaderErrors = std::max(cShaderErrors, g_cShaderErrors) + 1;
+#endif
     if (cShaderErrors) std::printf("gl-selftest: %d program(s) failed to build (shader compile / link error above)\n", cShaderErrors);
     for (int frame = 0; frame < 30; ++frame)
     {

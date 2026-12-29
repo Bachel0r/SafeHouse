@@ -54,6 +54,9 @@ GLSHADER glGlobShader;
 GLSHADER glGlobShaderNoKill;
 GLSHADER glGlobShaderVol, glGlobShaderVolNoGeom;
 GLSHADER glGlobShaderNoGeom, glGlobShaderNoKillNoGeom;
+GLSHADER glGlobShaderMaterial, glGlobShaderMaterialNoGeom;
+static std::string s_globPrefixMaterial;   // (the glob programs' prefix with SLY_MATERIAL; empty: no material program)
+static bool s_fGlobGeomMaterial = false;   // (they have the near-clip stage)
 bool g_fGlobNoGeom = false;
 bool g_fGlobBindless = false;
 bool g_fGlobArrays = false;
@@ -359,6 +362,45 @@ void GLSHADER::Init(const char* vertexFile, const char* fragmentFile)
     m_fFullScreen = !std::strcmp(vertexFile, "shadowcombine.vert");
 }
 
+// (the near-clip check's key: the programs' variant and the backend)
+static std::string NearClipVariant(const std::string& prefix)
+{
+    // The old OpenGL cache key covered both storage variants. Give each a fresh key.
+    const char* backend = FRendererVulkan() ? "vulkan" : (cane::gl::vtxstore::Active() ? "opengl-vtxtex" : "opengl-ssbo");
+    return prefix + (g_fBlend1 ? "blend1;" : "") + backend;
+}
+
+// glGlobShaderMaterial's near-clip stage: the startup check (GL::FInit) for it alone, remembered under its own key. What
+// the check leaves at GL's defaults and a caller may have set is put back.
+static bool FNearClipMaterialOk()
+{
+    const char* sz = std::getenv("SLY2N_NEARCLIPCHECK");
+    const std::string check = sz ? sz : "";
+    if (check == "0") return true;
+    if (check == "fail") return false;
+    const std::string key = NearClipKey(NearClipVariant(s_globPrefixMaterial));
+    if (const int cached = check == "1" ? -1 : NearClipCached(key); cached >= 0) return cached != 0;
+    GLint idProgram = 0, vao = 0, buf = 0, fboDraw = 0, fboRead = 0, unit = GL_TEXTURE0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &idProgram);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &buf);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fboDraw);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &fboRead);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+    const GLSHADER* apsh[] = {&glGlobShaderMaterial};
+    const NEARCLIPCHECK r = NearClipCheck(apsh, 1, g_fDrawUniform, g_fGlobBindless, g_fGlobArrays,
+                                          g_fGlobBindless && g_fDrawUniform && FRendererVulkan());
+    glUseProgram(GLuint(idProgram));
+    glBindVertexArray(GLuint(vao));
+    glBindBuffer(GL_ARRAY_BUFFER, GLuint(buf));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(fboDraw));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(fboRead));
+    glActiveTexture(GLenum(unit));
+    NearClipRemember(key, r.fOk);
+    if (!r.fOk) std::printf("near clip: mod materials use the GPU's clipping (%s)\n", r.detail.c_str());
+    return r.fOk;
+}
+
 bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& error, bool forceOpenGL, bool embedded)
 {
     if (!cane::initGlfw()) { error = "glfwInit failed (no display?)"; return false; }
@@ -521,7 +563,8 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     // (all the glob programs, with the near-clip stage or (fNearClip false, the check below failed) without it: the
     // GLSHADERs reset first, as at the start)
     auto buildGlob = [&](bool fNearClip) {
-        for (GLSHADER* psh : {&glGlobShader, &glGlobShaderNoKill, &glGlobShaderVol, &glGlobShaderVolNoGeom, &glGlobShaderNoGeom, &glGlobShaderNoKillNoGeom})
+        for (GLSHADER* psh : {&glGlobShader, &glGlobShaderNoKill, &glGlobShaderVol, &glGlobShaderVolNoGeom, &glGlobShaderNoGeom, &glGlobShaderNoKillNoGeom,
+                              &glGlobShaderMaterial, &glGlobShaderMaterialNoGeom})
         {
             if (psh->ID && !FRendererVulkan()) psh->Delete();
             *psh = GLSHADER();
@@ -529,11 +572,6 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
         g_fGlobBindless = g_fGlobArrays = false;
         auto initGlob = [&](const char* szPrefix) {
             globPrefix = szPrefix + pullDef;
-#ifdef SLY_RUNTIME_BEHAVIOR
-            // Vulkan builds its programs offline with VULKAN defined.
-            if (slyforge::packs::materialAtlasShader && !FRendererVulkan())
-                globPrefix += "#define SLY_MATERIAL 1\n";
-#endif
             fGlobGeom = fNearClip && glGlobShader.FInit("glob.vert", "glob.geom", "glob.frag", (globPrefix + "#define GEOM 1\n").c_str());
             return fGlobGeom || glGlobShader.FInit("glob.vert", "glob.frag", globPrefix.c_str());
         };
@@ -565,15 +603,20 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
             if (arrays) g_fGlobArrays = initGlob("#define TEXARRAY 1\n");
         }
 #endif
+        bool fLegacy = false;
         if (!g_fGlobBindless && !g_fGlobArrays && !initGlob(""))
         {
+            fLegacy = true;
             glGlobShader.Init("glob.vert", "glob.frag");
             globPrefix.clear();
             fGlobGeom = false;
         }
 #ifdef SLY_RUNTIME_BEHAVIOR
-        slyforge::commands::materialApi::rendererReady = slyforge::packs::materialAtlasShader && glGlobShader.ID &&
-            (FRendererVulkan() || globPrefix.find("SLY_MATERIAL") != std::string::npos);
+        // (the material programs: FBuildGlobMaterial, when a mod first needs them)
+        const bool fMaterial = slyforge::packs::materialAtlasShader && glGlobShader.ID && !fLegacy;
+        s_globPrefixMaterial = fMaterial ? globPrefix + "#define SLY_MATERIAL 1\n" : "";
+        s_fGlobGeomMaterial = fGlobGeom;
+        slyforge::commands::materialApi::rendererReady = fMaterial;
 #endif
         std::printf("OpenGL: textures %s\n", g_fGlobBindless ? "bindless (ARB_bindless_texture)" : g_fGlobArrays ? "bound, as array layers" : "bound");
         // The glob program without its fragment discards (NOKILL: no alpha test, no DATE), for the runs that need neither
@@ -635,10 +678,7 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
     const std::string driver = szRendererNow ? szRendererNow : "?";
     if (fGlobGeom && check != "0")
     {
-        // The old OpenGL cache key covered both storage variants. Give each a fresh key.
-        const char* backend = FRendererVulkan() ? "vulkan" : (cane::gl::vtxstore::Active() ? "opengl-vtxtex" : "opengl-ssbo");
-        const std::string variant = globPrefix + (g_fBlend1 ? "blend1;" : "") + backend;
-        const std::string key = NearClipKey(variant);
+        const std::string key = NearClipKey(NearClipVariant(globPrefix));
         int cached = check == "fail" ? 0 : check == "1" ? -1 : NearClipCached(key);
         std::string detail = check == "fail" ? "SLY2N_NEARCLIPCHECK=fail" : "the result remembered for this driver and build";
         if (cached < 0)
@@ -687,6 +727,29 @@ bool GL::FInit(int w, int h, bool fVisible, const char* title, std::string& erro
                                         slyforge::dev::ShaderBackend::OpenGL, slyforge::dev::shaderRender::prepare);
 #endif
     return true;
+}
+
+// The glob programs for the runs with a mod's material (render.cpp prepareRenderer: at a world's load with such a mod on),
+// built as the glob programs without NOKILL are, their near-clip stage checked the same way. A stage that fails: the
+// program without it for every material run.
+bool FBuildGlobMaterial()
+{
+    if (glGlobShaderMaterial.ID) return true;
+    if (s_globPrefixMaterial.empty()) return false;
+    const std::string prefixGeom = s_globPrefixMaterial + "#define GEOM 1\n";
+    bool fGeom = s_fGlobGeomMaterial && glGlobShaderMaterial.FInit("glob.vert", "glob.geom", "glob.frag", prefixGeom.c_str());
+    if (fGeom && !FNearClipMaterialOk())
+    {
+        if (!FRendererVulkan()) glGlobShaderMaterial.Delete();
+        glGlobShaderMaterial = GLSHADER();
+        fGeom = false;
+    }
+    if (!fGeom && !glGlobShaderMaterial.FInit("glob.vert", "glob.frag", s_globPrefixMaterial.c_str())) glGlobShaderMaterial.ID = 0;
+    if (!fGeom || !g_fGlobNoGeom || !glGlobShaderMaterialNoGeom.FInit("glob.vert", "glob.frag", s_globPrefixMaterial.c_str()))
+        glGlobShaderMaterialNoGeom.ID = 0;
+    if (!glGlobShaderMaterial.ID) s_globPrefixMaterial.clear();   // (not tried again)
+    std::printf("OpenGL: mod materials %s\n", glGlobShaderMaterial.ID ? "with their own glob program" : "not available (no program)");
+    return glGlobShaderMaterial.ID != 0;
 }
 
 void GL::CreateFramebuffers(int w, int h)

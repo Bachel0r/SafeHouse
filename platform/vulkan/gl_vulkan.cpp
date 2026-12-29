@@ -4000,9 +4000,11 @@ int Fp16Level()
     return s_level;
 }
 // (a table program the run can use: the float16 variants only at their level, so with the switch off the prewarm's
-// look-ups never hash them)
+// look-ups never hash them; Sly 3's mod material programs only when the game made them, which it does before the load's
+// prewarm when a mod may use them)
 bool FProgramInUse(const Shaders::Program& p)
 {
+    if (std::strstr(p.defines, "SLY_MATERIAL=")) return false;
     const char* f = std::strstr(p.defines, "CANE_FP16=");
     if (!f) return true;
     const int level = Fp16Level();
@@ -7856,7 +7858,8 @@ GLuint CreateProgram(const char* vertexFile, const char* geometryFile, const cha
         s_fLogged = true;
         std::printf("Vulkan: glob fragment maths in float16 (level %d)%s\n", s_fp16, g_feat.float16 ? "" : ": no shaderFloat16 on this device, fp32");
     }
-    if ((s_fp16 == 1 || s_fp16 == 2) && g_feat.float16 && !std::strcmp(fragmentFile, "glob.frag"))
+    const bool material = std::find(defines.begin(), defines.end(), "SLY_MATERIAL=1") != defines.end();   // (no float16 form)
+    if ((s_fp16 == 1 || s_fp16 == 2) && g_feat.float16 && !material && !std::strcmp(fragmentFile, "glob.frag"))
         defines.push_back(std::string("CANE_FP16=") + char('0' + s_fp16));
     std::sort(defines.begin(), defines.end());
     std::string key;

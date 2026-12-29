@@ -673,6 +673,10 @@ def main():
         table = [(k, v, g, f, d, args.game if dr in (SLY2, SLY2_ONLY) else SLY2 if dr == SLY2_SHARED else dr) for k, v, g, f, d, dr in PROGRAMS
                  if dr != SLY2_ONLY or args.game == SLY2]
         if args.game == 'Sly3-Release':
+            # (the glob programs of the runs with a mod's material, gl.cpp FBuildGlobMaterial: their cutout discards)
+            table += [(key + '_material', vert, geom, frag, dict(defines, SLY_MATERIAL='1'), directory)
+                      for key, vert, geom, frag, defines, directory in table
+                      if frag == 'glob.frag' and 'NOKILL' not in defines and 'CANE_FP16' not in defines]
             table.append(('shader_api', 'shader_api.vert', None, 'shader_api.frag', {}, args.game))
             table.append(('atmosphere', 'atmosphere.vert', None, 'atmosphere.frag', {}, args.game))
             table.append(('brightness', 'shader_api.vert', None, 'brightness.frag', {}, args.game))
