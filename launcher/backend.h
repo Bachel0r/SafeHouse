@@ -1817,9 +1817,15 @@ struct LauncherBackend {
 #ifdef CANE_LAUNCHER_EDITOR
         if (game == GameId::Sly3) {
             const auto modsRoot = userDir(game) / "Mods";
-            mods::resource::recover(modsRoot);
-            auto path = slyforge::packs::selectedResources(modsRoot);
-            if (!path.empty()) return {"--texture-pack", utf8(path)};
+            // An interrupted texture pack change that cannot be undone here is the Mods page's business: the game starts
+            // without the pack.
+            try {
+                mods::resource::recover(modsRoot);
+                auto path = slyforge::packs::selectedResources(modsRoot);
+                if (!path.empty()) return {"--texture-pack", utf8(path)};
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "texture packs: %s\n", e.what());
+            }
         }
 #endif
         const Ps3HdPack pack = ps3HdPack(game);
