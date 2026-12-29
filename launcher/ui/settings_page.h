@@ -716,8 +716,11 @@ private:
             if (!shown(i)) continue;
             ImGuiWindow* window = ImGui::GetCurrentWindow();
             const ImGuiID id = window->GetID(names[static_cast<size_t>(i)]);
+            const bool materialPage = m_game == GameId::Sly3 && category == Graphics;
             // (beside the scroll bar of a small screen: ImGui drops the focus of an item under it when a direction is pressed)
-            const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + ImGui::GetContentRegionAvail().x, window->DC.CursorPos.y + px(48) });
+            const float available = ImGui::GetContentRegionAvail().x;
+            const bool scrolls = available < width - px(2);
+            const ImRect bb(window->DC.CursorPos, { window->DC.CursorPos.x + available, window->DC.CursorPos.y + px(48) });
             ImGui::ItemSize(bb.GetSize());
             if (!ImGui::ItemAdd(bb, id)) continue;
             bool hovered = false, held = false;
@@ -748,8 +751,8 @@ private:
                 dl->AddRectFilled(bb.Min, bb.Max, ink(color::surface), px(8));
             ImFont* font = selected ? fonts().tab : fonts().body;
             const char* label = tr(names[static_cast<size_t>(i)]);
-            const float inset = available < width ? px(10) : px(18);
-            if (available < width && measure(font, label).x > available - inset - px(4)) font = fonts().caption;
+            const float inset = scrolls ? px(10) : px(18);
+            if (scrolls && measure(font, label).x > available - inset - px(4)) font = fonts().caption;
             dl->AddText(font, font->FontSize, { bb.Min.x + inset, std::round(bb.GetCenter().y - font->FontSize * 0.5f) },
                         ink(selected ? color::text : hovered ? color::text : color::text2), label);
             focusRing(bb, id, px(8));
