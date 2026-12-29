@@ -211,6 +211,8 @@ cmake --build --preset linux-release --parallel 4
 - **ridwanc12:** PS3 HD textures for Sly 3.
 - **borjavelez:** the fix for the crash at the end of Sly 2's prologue.
 - **Xarishark:** RecompLauncher support.
+- **LittleSixfie:** the fix for Sly 2 installs on the Switch.
+- **hchalin:** the fix for Sly 1's shadow on macOS.
 - **HoshiYumeHime** (DeviantArt): the SafeHouse logo and the app icon.
 - **SteamGridDB artists** (ctwoafiveb, Benuno, AnimeFan69, Spaghetti Overlord, Pedrogon18, RealSayakaMaizono, Nuke,
   simenfje, FrostWolf): the Steam library artwork (`launcher/assets/steam/CREDITS.md`).

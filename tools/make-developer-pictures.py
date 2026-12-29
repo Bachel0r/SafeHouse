@@ -4,8 +4,8 @@
     tools/make-developer-pictures.py NAME=PICTURE ... [--out launcher/assets/developers]
 
 For each developer (fridinator, mrshakos, theclub654, menaman123, thematuu, nagaa95, cooperbooperscooper, fyrnas,
-maxigasparini, razziedazzel, eliasm4r, ridwanc12, borjavelez, xarishark)
-and the picture its owner supplied (the last four: their GitHub profile pictures):
+maxigasparini, razziedazzel, eliasm4r, ridwanc12, borjavelez, xarishark, littlesixfie, hchalin)
+and the picture its owner supplied (the last six: their GitHub profile pictures):
   <name>.png             the picture, square, 512 x 512
   <name>-silhouette.png  its subject as a black shape with alpha (cut out of the picture itself, so it lines up with
                          the picture when the page cross-fades between the two), with a few plain prop shapes around it
@@ -55,6 +55,13 @@ OUTLINES = {
         (434, 357), (423, 343), (379, 310), (331, 288), (313, 262), (313, 256), (323, 242), (319, 220), (325, 215),
         (327, 201), (332, 195), (332, 182), (328, 175), (340, 169), (340, 159), (332, 152), (319, 151), (317, 145),
         (305, 135), (284, 125), (259, 123), (247, 127)],
+    "hchalin": [
+        (276, 97), (256, 103), (240, 120), (236, 155), (233, 168), (236, 190), (243, 200), (245, 223), (249, 229),
+        (249, 238), (239, 250), (219, 258), (197, 272), (170, 286), (159, 299), (151, 322), (145, 350), (142, 380),
+        (127, 414), (102, 470), (96, 511), (150, 511), (170, 440), (190, 400), (192, 440), (176, 511), (369, 511),
+        (367, 460), (378, 425), (384, 402), (407, 445), (417, 511), (477, 511), (466, 499), (456, 468), (444, 440),
+        (442, 390), (429, 356), (424, 324), (412, 299), (397, 285), (368, 267), (331, 249), (322, 236), (321, 222),
+        (326, 203), (333, 184), (333, 166), (326, 158), (319, 140), (316, 118), (301, 103)],
 }
 
 
@@ -148,7 +155,7 @@ def subject(name, picture):
     if name == "cooperbooperscooper":
         # a drawn figure with its own alpha (the cane and the figure apart): what is not see-through
         return alpha > 128
-    if name in ("fyrnas", "maxigasparini"):
+    if name in ("fyrnas", "maxigasparini", "littlesixfie"):
         # a pattern of coloured squares on a pale grey square: what has colour
         return spread > 40
     if name == "razziedazzel":
@@ -361,6 +368,12 @@ def props(name):
         film(d, 3 * u, 6 * u, 32 * u)
     elif name == "xarishark":  # another launcher starts SafeHouse: a rocket
         rocket(d, 76 * u, 74 * u, 24 * u)
+    elif name == "littlesixfie":  # the installs on the Switch: a handheld and a disc
+        handheld(d, 3 * u, 80 * u, 36 * u)
+        disc(d, 88 * u, 14 * u, 10 * u)
+    elif name == "hchalin":  # the shadow on macOS: a laptop and a chip
+        laptop(d, 72 * u, 12 * u, 24 * u)
+        chip(d, 7 * u, 10 * u, 14 * u)
     return big.resize((SIZE, SIZE), Image.LANCZOS)
 
 

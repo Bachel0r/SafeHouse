@@ -44,6 +44,8 @@ inline constexpr Developer kDevelopers[] = {
     {"ridwanc12", N_("Developer and contributor: PS3 HD textures for Sly 3"), "ridwanc12", 0x8E5E87},
     {"borjavelez", N_("Developer and contributor: fixed the crash at the end of Sly 2's prologue"), "borjavelez", 0x57A95F},
     {"Xarishark", N_("Developer and contributor: RecompLauncher support"), "xarishark", 0xEBC113},
+    {"LittleSixfie", N_("Developer and contributor: fixed Sly 2 installs on the Switch"), "littlesixfie", 0x4288FE},
+    {"hchalin", N_("Developer and contributor: fixed Sly 1's shadow on macOS"), "hchalin", 0x8E5E87},
 };
 inline constexpr int kDeveloperCount = int(sizeof(kDevelopers) / sizeof(kDevelopers[0]));
 // The Collection menu's Developers page: its first page (as it was made for the first five), then pages of up to six.
