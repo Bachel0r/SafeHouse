@@ -1,7 +1,7 @@
-// The Wii U's XAudio2 (platform/switch/audio_switch.h's surface): platform/switch/audio_switch.cpp's mixer, with the
+// The Wii U's XAudio2 (audio_wiiu.h): platform/switch/audio_switch.cpp's mixer, with the
 // output on AX (Cafe OS's sound). The voice and engine code above the output section is the Switch file's, unchanged but for the
 // engine lock (std::recursive_mutex for libnx's RMutex).
-#include "../switch/audio_switch.h"
+#include "audio_wiiu.h"
 #include "wiiu_runtime.h"
 
 #include <coreinit/cache.h>

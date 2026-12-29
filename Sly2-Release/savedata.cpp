@@ -1,5 +1,6 @@
 #include "savedata.h"
 #include "../platform/endian.h"
+#include "../platform/save_profile.h"
 #include "worldglobals.h"
 
 #include "sw.h"
@@ -279,7 +280,7 @@ bool FLoadGameSave(const std::string& path, std::string& error)
     if (!in) { error = "cannot open " + path; return false; }
     GAMESAVE save;
     in.read(reinterpret_cast<char*>(save.ab), CB_GAMESAVE);
-    if (in.gcount() != CB_GAMESAVE) { error = path + " is not a Sly 2 save slot (0x5408 bytes)"; return false; }
+    if (in.gcount() != CB_GAMESAVE || in.peek() != std::char_traits<char>::eof()) { error = path + " is not a Sly 2 save slot (0x5408 bytes)"; return false; }
     g_gamesave = save;
     return true;
 }
@@ -291,6 +292,7 @@ bool FWriteGameSave(const std::string& path, std::string& error)
     if (g_fSavesReadOnly) { error = "not written (this run's saves are read only: --map-state)"; return false; }
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    if (!cane::setAsideOtherGameSave(cane::path(path), 0x6808, cane::GameId::Sly3)) { error = "a Sly 3 save is in the way: " + path; return false; }
     std::ofstream out(path, std::ios::binary);
     if (!out) { error = "cannot write " + path; return false; }
     out.write(reinterpret_cast<const char*>(g_gamesave.ab), CB_GAMESAVE);
@@ -376,6 +378,7 @@ bool FWriteGameSaveBlock(const std::string& path, const GAMESAVE& gs, std::strin
     if (g_fSavesReadOnly) { error = "not written (this run's saves are read only: --map-state)"; return false; }
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    if (!cane::setAsideOtherGameSave(cane::path(path), 0x6808, cane::GameId::Sly3)) { error = "a Sly 3 save is in the way: " + path; return false; }
     std::ofstream out(path, std::ios::binary);
     if (!out) { error = "cannot write " + path; return false; }
     out.write(reinterpret_cast<const char*>(gs.ab), CB_GAMESAVE);

@@ -15,8 +15,10 @@ namespace CaneWiiU { void PinCurrentThread(int core, int priority, const char* n
 #include "../platform/endian.h"
 
 // FAudio on every platform (on Windows too, over SDL2), so the mixer behaves the same everywhere.
-#if defined(__SWITCH__) || defined(__WIIU__)
-#include "../platform/switch/audio_switch.h"   // (the Switch's own mixer, with the same surface)
+#if defined(__WIIU__)
+#include "../platform/wiiu/audio_wiiu.h"
+#elif defined(__SWITCH__)
+#include "../platform/switch/audio_switch.h"   // (the Switch's audio renderer, with the same surface)
 #else
 #include "../platform/audio_linux.h"
 #endif

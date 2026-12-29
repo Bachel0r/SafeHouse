@@ -1,8 +1,9 @@
 #pragma once
-// XAudio2 on the Switch: the subset Sly1-Release (sound.cpp) and Sly2-Release (audio.cpp, snd989.cpp) use, mixed by
-// platform/switch/audio_switch.cpp into the console's audio output (audout, 48 kHz stereo). No FAudio, no SDL.
+// XAudio2 on the Switch: the subset the games use (Sly 1's sound.cpp, Sly 2's and Sly 3's audio.cpp and snd989.cpp, the
+// Hackpack's audio_out.cpp), played by the console's audio renderer (audio_audren.h: the audio DSP mixes, 48 kHz
+// stereo). No FAudio, no SDL.
 //
-// The model is ProjectCane's Switch mixer: source voices (8/16/24/32-bit PCM or 32-bit float, mono or stereo, any rate,
+// The model: source voices (8/16/24/32-bit PCM or 32-bit float, mono or stereo, any rate,
 // queued buffers with XAudio2's play and loop regions, the frequency ratio), submix voices (stereo, processing stages,
 // the I3DL2 reverb as a feedback delay network), up to four sends per voice with an output matrix each, the mastering
 // voice's volume, and the voice and engine callbacks. The output matrices follow XAudio2's layout:
@@ -14,6 +15,7 @@
 // frequency ratio) have their own lock, which the mixer takes only to copy them, so the games' per-frame level changes
 // never wait for a pass.
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -140,8 +142,6 @@ struct IXAudio2Voice
         float volume = 1.0f;
         std::array<Send, 4> sends{};
         unsigned sendCount = 0;
-        float rear = 0.0f, center = 0.0f, front = 1.0f;
-        bool pad = false;
     };
     IXAudio2* engine;
     UINT32 channels, sampleRate;
@@ -149,12 +149,6 @@ struct IXAudio2Voice
     float volume = 1.0f;
     std::array<Send, 4> sends{};
     unsigned sendCount = 0;
-    // (the Wii U's surround output) the part of the voice behind the listener and in the middle, as gains of its power
-    float rear = 0.0f, center = 0.0f, front = 1.0f;
-    bool stream = false;                // (the Wii U) a stream refilled as it plays: its running dry is logged
-    unsigned dry = 0;                   // the frames it had nothing to play
-    bool ended = false;                 // its last buffer was its end
-    bool pad = false;                   // (the Wii U) heard from the GamePad only
     bool dead = false;                  // destroyed during a mix pass (freed at its end)
 
     IXAudio2Voice(IXAudio2* owner, UINT32 count, UINT32 rate) : engine(owner), channels(count), sampleRate(rate) {}
@@ -164,22 +158,10 @@ struct IXAudio2Voice
     HRESULT SetOutputMatrix(IXAudio2Voice* destination, UINT32 sourceChannels, UINT32 destinationChannels, const float* levels,
                             UINT32 = XAUDIO2_COMMIT_NOW);
     HRESULT SetOutputVoices(const XAUDIO2_VOICE_SENDS* outputs);
-    void SetSurround(float gRear, float gCenter, float gFront)
-    {
-        std::lock_guard<std::mutex> lock(levelsLock);
-        rear = gRear, center = gCenter, front = gFront;
-    }
-    void SetPad(bool f)
-    {
-        std::lock_guard<std::mutex> lock(levelsLock);
-        pad = f;
-    }
     void GetVoiceDetails(XAUDIO2_VOICE_DETAILS* details);
     virtual void DestroyVoice() = 0;
     // (the mixer) the levels now
     Levels CurrentLevels() const;
-    // (the mixer) one stereo frame into the sends' destinations; `master` is the output buffer
-    void Route(const Levels& levels, float left, float right, unsigned frame, float* master) const;
 };
 
 struct IXAudio2MasteringVoice : IXAudio2Voice
@@ -197,7 +179,6 @@ struct IXAudio2SubmixVoice : IXAudio2Voice
         float filtered = 0.0f, feedback = 0.7f;
     };
     std::array<Delay, 8> delays;
-    std::vector<float> input;           // this pass's stereo input (frames x 2)
     float damping = 0.4f;
     UINT32 stage = 0;
     bool effect = false;                // the reverb runs (the voice was created with an enabled effect)
@@ -216,12 +197,13 @@ struct IXAudio2SourceVoice : IXAudio2Voice
     WAVEFORMATEX format;
     IXAudio2VoiceCallback* callback = nullptr;
     std::deque<XAUDIO2_BUFFER> queue;
-    uint64_t position = 0;              // 32.32 fixed point: frames into the buffer at the queue's front
-    uint64_t played = 0;                // 32.32 fixed point: source frames played since the last flush
+    uint64_t position = 0;              // 32.32 fixed point: the next frame to hand over, in the buffer at the queue's front
+    uint64_t played = 0;                // 32.32 fixed point: source frames heard since the last flush
     UINT32 loopsLeft = 0;
     float ratio = 1.0f, maxRatio = 2.0f;   // (ratio: under levelsLock)
     bool playing = false;
     bool bufferStarted = false;         // (OnBufferStart sent for the buffer at the front)
+    void* slot = nullptr;               // (audio_audren.cpp) what plays it on the audio renderer
 
     IXAudio2SourceVoice(IXAudio2* owner, const WAVEFORMATEX& wave, float maxFrequencyRatio);
     HRESULT Start(UINT32 = 0, UINT32 = XAUDIO2_COMMIT_NOW);
@@ -232,8 +214,6 @@ struct IXAudio2SourceVoice : IXAudio2Voice
     HRESULT SetFrequencyRatio(float value, UINT32 = XAUDIO2_COMMIT_NOW);
     void GetState(XAUDIO2_VOICE_STATE* state, UINT32 = 0);
     void DestroyVoice() override;
-    // (the mixer) up to `frames` output frames into the sends
-    void Mix(float* master, unsigned frames);
 };
 
 struct IXAudio2
@@ -244,9 +224,8 @@ struct IXAudio2
     std::vector<IXAudio2EngineCallback*> callbacks;
     std::vector<IXAudio2Voice*> graveyard;        // voices destroyed during the pass running now
     IXAudio2MasteringVoice* master = nullptr;
-    float* extra = nullptr;             // (the Wii U) this pass's rear left, rear right and centre (frames x 3), or none
-    float* pad = nullptr;               // (the Wii U) this pass's GamePad-only sounds (frames x 2), or none
     bool mixing = false;
+    std::atomic<bool> changed{false};             // (audio_audren.h) a voice started or stopped: no wait for the next pass
 
     HRESULT CreateMasteringVoice(IXAudio2MasteringVoice** out, UINT32 channels = XAUDIO2_DEFAULT_CHANNELS,
                                  UINT32 rate = XAUDIO2_DEFAULT_SAMPLERATE, UINT32 = 0, UINT32 = 0, const void* = nullptr, int = 0);
@@ -260,8 +239,5 @@ struct IXAudio2
     void Release();
     void Lock();
     void Unlock();
-    // (the output thread) one pass: `frames` stereo float frames into `output`
-    void Mix(float* output, unsigned frames);
-    void NotifyCriticalError(HRESULT error);
 };
 HRESULT XAudio2Create(IXAudio2** out, UINT32 flags = 0, UINT32 processor = XAUDIO2_DEFAULT_PROCESSOR);
