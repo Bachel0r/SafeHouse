@@ -68,6 +68,14 @@ class Sly3ModPage {
         });
     }
 
+    bool reviewing() const {
+#ifdef CANE_MOBILE_GUEST
+        return *pending || reviewDialog.active();
+#else
+        return false;
+#endif
+    }
+
     void choose() {
 #if defined(CANE_ANDROID)
 #ifdef CANE_MOBILE_GUEST
@@ -269,7 +277,9 @@ public:
                 shell.toast(tr("Mod removed. Some files are still in use."), false);
                 *cleanupPending = false;
             }
-            if (focusAfterEdit) { focusAfterEdit = false; requestFocus(); }
+            // Focusing the page would close the review this edit is about to open.
+            if (focusAfterEdit && !reviewing()) requestFocus();
+            focusAfterEdit = false;
         }
         if (!error.empty()) textWrapped(error.c_str(), fonts().body, color::warning);
         const std::string label = std::string(tr("Installed")) + " · " + std::to_string(items.size()) +
