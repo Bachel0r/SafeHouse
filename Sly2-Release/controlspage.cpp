@@ -176,9 +176,15 @@ const DEVLAYOUT s_adevlayout[] = {
     // (Kenney's GameCube silhouette: the stick top left, A with B at its lower left, the d-pad and the C-stick below;
     // its X / Y have no holes, so their icons sit right of / above A. Z is the right bumper (outboard of R, clear of Y),
     // L / R the triggers on the shoulders; the
-    // left bumper (the Switch Online pad's ZL), Select (its label names Z + the d-pad: StrLabel) and Home have no icon.)
+    // left bumper (the Switch Online pad's ZL), Select (on the Wii U its label names Z + the d-pad: StrLabel) and Home have no icon.)
     {Family::GameCube, {{46.0f, 24.0f}, {52.0f, 22.4f}, {39.5f, 26.5f}, {44.5f, 19.0f}, {17.5f, 17.6f}, {50.0f, 16.6f},
-                        {18.0f, 12.4f}, {46.0f, 12.4f}, {-1.0f, -1.0f}, {32.0f, 26.0f}, {18.0f, 25.0f}, {40.0f, 37.0f},
+                        {18.0f, 12.4f}, {46.0f, 12.4f},
+#ifdef __WIIU__
+                        {-1.0f, -1.0f},
+#else
+                        {28.0f, 26.0f},
+#endif
+                        {32.0f, 26.0f}, {18.0f, 25.0f}, {40.0f, 37.0f},
                         {18.0f, 25.0f}, {40.0f, 37.0f}, {24.0f, 34.8f}, {24.0f, 39.2f}, {21.8f, 37.0f}, {26.2f, 37.0f},
                         {24.0f, 37.0f}, {32.0f, 30.0f}}, 1.0f, 4.4f, 6.6f, 5.0f, 3.6f, 6.4f, {6.6f}},
     // (the Switch 2 Pro Controller: the Switch Pro's holes, its body one unit taller at the top)
