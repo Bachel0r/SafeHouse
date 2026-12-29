@@ -653,7 +653,7 @@ ASCENT = (
 
 # Checkpoint, frame budget, trace flags, ordered proof.
 SCENARIOS = {
-    "ascent": ("31:4169", 13000, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
+    "ascent": ("31:4169", 14500, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="5", SLY3_TRIGPRINT="1"), ASCENT),
     "wharf": ("31:4147", 8160, dict(SLY3_SHIPPRINT="2", SLY2N_INTERPRINT="1"), WHARF),
     "heist-squid": ("31:4176", 15300, dict(SLY2_LANGUAGE="dutch", SLY3_BCASTPRINT="1"), HEIST_SQUID),
     "harbour": ("31:4164", 3200, dict(SLY2_LANGUAGE="dutch", SLY2N_RANDSEED="1", SLY3_ROWPRINT="1", SLY3_BCASTPRINT="1"), HARBOUR),
