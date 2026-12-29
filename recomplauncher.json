@@ -18,9 +18,9 @@
     },
     {
       "id": "sly3",
-      "label": "Your Sly 3: Honor Among Thieves disc image (.iso or .chd) of the USA release, SCUS-97464.",
+      "label": "Your Sly 3: Honor Among Thieves disc image (.iso or .chd): USA, Europe or Korea.",
       "formats": [{ "type": "file", "extensions": ["iso", "chd"] }],
-      "check": { "ids": ["SCUS-97464"] }
+      "check": { "ids": ["SCUS-97464", "SCES-53409", "SCKA-20063"] }
     }
   ],
   "start": {
@@ -60,11 +60,13 @@
   "folders": {
     "logs": [{ "path": "{data}/logs" }],
     "sly1mods": [{ "path": "{data}/user/Mods" }],
-    "sly2mods": [{ "path": "{data}/user/sly2/Mods" }]
+    "sly2mods": [{ "path": "{data}/user/sly2/Mods" }],
+    "sly3mods": [{ "path": "{data}/user/sly3/Mods" }]
   },
   "actions": [
     { "id": "sly1mods", "label": "Open Sly 1 Mods Folder", "open": "sly1mods" },
-    { "id": "sly2mods", "label": "Open Sly 2 Mods Folder", "open": "sly2mods" }
+    { "id": "sly2mods", "label": "Open Sly 2 Mods Folder", "open": "sly2mods" },
+    { "id": "sly3mods", "label": "Open Sly 3 Mods Folder", "open": "sly3mods" }
   ],
   "system": {
     "windows": { "graphics": { "opengl": "4.3" } },
