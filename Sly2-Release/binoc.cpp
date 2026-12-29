@@ -225,6 +225,7 @@ void CloseBinoc(ACTOR* pa)
     SetBinocState(pa, 2);
 }
 
+#ifdef __WIIU__
 extern bool g_fBinocBodyShown;   // (activate.cpp FAloDrawn)
 namespace
 {
@@ -281,6 +282,7 @@ void ShowBinocParts(LO* plo, bool fShow)
     g_fBinocBodyShown = fShow;
     if (ACTOR* pa = plo ? PactorFromLo(plo) : nullptr) ShowActorParts(pa, !fShow);
 }
+#endif
 
 // orig: 0x0019CD38
 void SetBinocState(ACTOR* pa, int n)
@@ -328,10 +330,12 @@ void SetBinocState(ACTOR* pa, int n)
     }
     pa->nF04 = n;
     if (n == -1) b.idSkipScene = 0;
+#ifdef __WIIU__
     if (cur == 1 && s_fTurnFrom)
         std::printf("binocucom: interaction %d, floor %d: the view turned %.2f, the body %.2f\n", pa->n4C8, pa->pxpFloor ? 1 : 0,
                     std::remainder(g_cmpolicies.cprecon.radPan - s_radViewFrom, 6.2831853f), std::remainder(RadBody(palo) - s_radBodyFrom, 6.2831853f));
     if (n == 1) s_fTurnFrom = false;
+#endif
     static const bool s_fPrint = std::getenv("SLY2N_BINOCPRINT") != nullptr;
     if (s_fPrint)
         std::printf("binoc %d: t %.2f state %d -> %d view %d (free pan %.3f tilt %.3f, recon pan %.3f) speaker %d screen %d window %d frame %d\n", palo->oid, g_clock.t, cur, n,

@@ -25,12 +25,7 @@
 #include "sw.h"
 #include "shd.h"
 #include "splicemap.h"
-#ifdef __WIIU__
-#include "../platform/wiiu/wiiu_runtime.h"
-#define LOADTICK(sz) CaneWiiU::LoadTick(sz)
-#else
-#define LOADTICK(sz) ((void)0)
-#endif
+#include "../platform/load_tick.h"
 
 #include <algorithm>
 #include <cstdio>

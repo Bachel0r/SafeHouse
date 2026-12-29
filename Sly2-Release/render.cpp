@@ -2416,7 +2416,11 @@ void DrawShadow2(const CMD& cmd, const glm::mat4& matWorldToClip, bool fDateMark
         for (const uint32_t c : s_acvtxShadow2Caster)
         {
             const bool fClosed = icaster < s_afClosedShadow2Caster.size() && s_afClosedShadow2Caster[icaster];
+#ifdef __WIIU__
             const glm::vec3* const pc = fDirect ? s_apvtxShadow2[icaster] : pvtx + i;
+#else
+            const glm::vec3* const pc = pvtx + i;
+#endif
             ++icaster;
             bool fFront = true;
 #ifdef __WIIU__

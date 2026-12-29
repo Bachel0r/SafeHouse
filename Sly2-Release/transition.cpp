@@ -15,12 +15,7 @@ void ResetTriggers();
 #include "physworld.h"
 
 #include "screenrt.h"
-#ifdef __WIIU__
-#include "../platform/wiiu/wiiu_runtime.h"
-#define LOADTICK(sz) CaneWiiU::LoadTick(sz)
-#else
-#define LOADTICK(sz) ((void)0)
-#endif
+#include "../platform/load_tick.h"
 #include "hudwidget.h"
 
 #include "actor.h"

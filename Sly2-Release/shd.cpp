@@ -2,12 +2,7 @@
 // Textures and shaders: Sly 2's module 0x1EA568-0x1ED7A8 (Sly 1 shd.c) as native loaders. See shd.h.
 
 #include "shd.h"
-#ifdef __WIIU__
-#include "../platform/wiiu/wiiu_runtime.h"
-#define LOADTICK(sz) CaneWiiU::LoadTick(sz)
-#else
-#define LOADTICK(sz) ((void)0)
-#endif
+#include "../platform/load_tick.h"
 #include "../platform/endian.h"
 #include "worldglobals.h"
 

@@ -687,8 +687,12 @@ void ChooseNewestSlot()
     {
         if (!g_aslot[i].fFile) continue;
         if (GRef(RefProgressOfSave(g_aslot[i].save, {"dt"})) == 0.0f) continue;
+#ifdef __WIIU__
         // (a slot with a game always before an empty one: the Wii U's file times may be the same for all)
         const bool fEmpty = !g_aslot[g_islotCur].fFile || GRef(RefProgressOfSave(g_aslot[g_islotCur].save, {"dt"})) == 0.0f;
+#else
+        const bool fEmpty = !g_aslot[g_islotCur].fFile;
+#endif
         if (g_aslot[g_islotCur].tWrite < g_aslot[i].tWrite || fEmpty) g_islotCur = i;
 #ifdef __WIIU__
         std::printf("save %d: a game of %.0f s, written %lld\n", i + 1, GRef(RefProgressOfSave(g_aslot[i].save, {"dt"})), (long long)g_aslot[i].tWrite);

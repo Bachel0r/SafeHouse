@@ -1732,6 +1732,7 @@ int RunGame(const GAMEOPTS& goIn)
         if ((g_grfjoyLock & 8) && g_clock.rDt != 0.0f && 0.1f < g_clock.t / g_clock.rDt) UnlockJoy(8);
         UpdateWipe(psw.get());
         UpdateHud(psw.get());
+#ifdef __WIIU__
         // (test: SLY2N_PLAYAS=class at frame 150: 55 Bentley, 54 Murray; SLY2N_RUMBLEAT=frame: the pad's rumble, kind 3)
         if (static const char* const s_szAs = std::getenv("SLY2N_PLAYAS"); s_szAs && frame == 150)
         {
@@ -1750,6 +1751,7 @@ int RunGame(const GAMEOPTS& goIn)
             extern void TriggerJoyRumbleRumk(int rumk, float dt, const char* psz);
             TriggerJoyRumbleRumk(3, 0.6f, "test");
         }
+#endif
         // debug: SLY2N_F6AT=frame does F6 headless
         static const int s_iframeF6 = std::getenv("SLY2N_F6AT") ? std::atoi(std::getenv("SLY2N_F6AT")) : -1;
         if (frame == s_iframeF6) DebugUnlockAll(psw.get());
@@ -2252,7 +2254,11 @@ int RunGame(const GAMEOPTS& goIn)
             };
 #endif
             // the lights move with their objects; the forward-lit groups take their light context again (0x1A4478)
+#ifdef __WIIU__
             if (fRelight && ihalfRelight <= 0) UpdateWorldLightsFromSw(psw.get());   // (the second half: with the first's lights)
+#else
+            if (fRelight) UpdateWorldLightsFromSw(psw.get());
+#endif
             if (!fRelight) {}
             else if (static const char* const e = std::getenv("SLY2_RAMLIGHTS"); e)   // debugging: the lights of a RAM dump (a savestate's)
             {

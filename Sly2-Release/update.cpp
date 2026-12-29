@@ -52,12 +52,7 @@
 #include "sw.h"
 
 #include <algorithm>
-#ifdef __WIIU__
-#include "../platform/wiiu/wiiu_runtime.h"
-#define LOADTICK(sz) CaneWiiU::LoadTick(sz)
-#else
-#define LOADTICK(sz) ((void)0)
-#endif
+#include "../platform/load_tick.h"
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_map>

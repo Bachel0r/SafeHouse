@@ -308,12 +308,17 @@ void CHud::DrawSprite(const SELEM& elem, const HUDSTATE& st)
         if (&poly + 3 < elem.apoly.data() + elem.apoly.size()) __builtin_prefetch((&poly + 3)->axy.data());
 #endif
         // colour = clamp(rgba x scale + offset) (P_K21; 0x2160D8 for text)
+#ifdef __WIIU__
         if (!fLast || poly.rgba != rgbaLast)
         {
             cLast = glm::floor(glm::clamp(Rgba(poly.rgba) * st.scale + st.offset, glm::vec4(0.0f), glm::vec4(255.0f)));
             rgbaLast = poly.rgba, fLast = true;
         }
         const glm::vec4 c = cLast;
+#else
+        glm::vec4 c = glm::clamp(Rgba(poly.rgba) * st.scale + st.offset, glm::vec4(0.0f), glm::vec4(255.0f));
+        c = glm::floor(c);
+#endif
         const float z = (float(poly.control) * 100.0f + st.depth) / 16777216.0f;
 #ifdef __WIIU__
         if (const size_t cv = poly.axy.size(); fPlainObj && cv && cv <= 64 && (poly.primitive == 1 || poly.primitive == 2) && cvtxLeft >= int(cv))

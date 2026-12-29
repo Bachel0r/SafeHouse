@@ -1,11 +1,6 @@
 #include "fastpaths.h"
 #include "scenesw.h"
-#ifdef __WIIU__
-#include "../platform/wiiu/wiiu_runtime.h"
-#define LOADTICK(sz) CaneWiiU::LoadTick(sz)
-#else
-#define LOADTICK(sz) ((void)0)
-#endif
+#include "../platform/load_tick.h"
 #include "debugphys.h"
 #include "simdmat.h"
 #include "passhelpers.h"
