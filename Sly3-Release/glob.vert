@@ -268,15 +268,15 @@ void main()
     }
     gl_Position = matWorldToClip * posWorld;
 #ifdef SLY_MATERIAL
-    // The extra fields are live only for a guest-owned rigid part. Keep
-    // skinned and legacy material records on their native path.
+    // Rigid guest parts and opt-in resource materials. High bits store
+    // height in repeat units. Legacy materials keep their native layout.
     vSfLayout = vec4(0.0);
-    if (recBone.w == 1u)
+    if ((recBone.w & 1u) != 0u)
     {
         vSfLayout = REC_SPECPOS(irec);
         vSfColor = REC_SPEC0(irec);
         vSfParams = REC_SPEC1(irec);
-        vSfParams.z = float(icolor);
+        vSfParams.z = float(icolor) + float(recBone.w >> 1u) / 65536.0;
         vSfNormal = mat3(REC_MODEL(irec)) * aNormal;
         vSfEye = posCamera - posWorld.xyz;
     }

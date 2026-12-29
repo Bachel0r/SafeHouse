@@ -16,6 +16,9 @@
 #include <string>
 
 struct GLFWwindow;
+#ifdef _WIN32
+inline GLFWwindow* g_slyStudioViewport = nullptr;
+#endif
 
 // The aspect modes (values = system_settings.h AspectValue = Sly1-Release gl.h AspectMode).
 enum DISPASPECT

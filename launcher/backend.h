@@ -13,6 +13,10 @@
 #include <utility>
 
 #include "install.h"
+#ifdef CANE_LAUNCHER_EDITOR
+#include "../platform/shader_packs.h"
+#include "editor/resource_store.h"
+#endif
 #include "user_folders.h"
 #include "process.h"
 #include "regions.h"
@@ -1810,6 +1814,14 @@ struct LauncherBackend {
     }
     // The game's --texture-pack argument while the pack is installed and on.
     std::vector<std::string> ps3HdArguments(GameId game) const {
+#ifdef CANE_LAUNCHER_EDITOR
+        if (game == GameId::Sly3) {
+            const auto modsRoot = userDir(game) / "Mods";
+            mods::resource::recover(modsRoot);
+            auto path = slyforge::packs::selectedResources(modsRoot);
+            if (!path.empty()) return {"--texture-pack", utf8(path)};
+        }
+#endif
         const Ps3HdPack pack = ps3HdPack(game);
         if (!pack.installed || !pack.enabled) return {};
         return {"--texture-pack", utf8(ps3HdDir(game))};

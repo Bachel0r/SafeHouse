@@ -663,9 +663,25 @@ inline bool toggleRow(const char* label, bool* value, const char* sub = nullptr,
 }
 // "‹ value ›" stepper over a list of labels. Wraps around. Returns true on change.
 inline bool stepperRow(const char* label, int* index, std::span<const std::string> values, const char* sub = nullptr,
-                       const char* overrideValue = nullptr, float height = 0) {
-    const Row r = rowBehavior(label, height > 0 ? height : px(sub ? 64 : 56), true);
+                       const char* overrideValue = nullptr, float height = 0, bool stackNarrow = false) {
+    const float available = ImGui::GetContentRegionAvail().x;
+    const bool stacked = stackNarrow && !sub && available < px(380);
+    const float wrap = std::max(1.f, available - px(16));
+    const auto caption = fonts().caption;
+    const ImVec2 title = stacked ? caption->CalcTextSizeA(caption->FontSize, FLT_MAX, wrap, label) : ImVec2{};
+    const float titleHeight = std::max(px(18), title.y + px(4));
+    Row r = rowBehavior(label, height > 0 ? height : stacked ? titleHeight + px(58) : px(sub ? 64 : 56), true);
     if (!r.visible || values.empty()) return false;
+    if (stacked) {
+        r.control.Min.x = r.bb.Min.x + px(16);
+        r.control.Min.y += titleHeight;
+        ImGui::GetWindowDrawList()->AddText(caption, caption->FontSize,
+            { std::round(r.bb.GetCenter().x - title.x * .5f), r.bb.Min.y + px(7) },
+            ink(color::text), label, nullptr, wrap);
+        recordLayout(label, r.bb);
+    } else {
+        rowLabel(r, label, sub);
+    }
     const int count = static_cast<int>(values.size());
     int step = r.step;
     const float arrow = px(36);
@@ -679,9 +695,8 @@ inline bool stepperRow(const char* label, int* index, std::span<const std::strin
         *index = ((*index < 0 ? 0 : *index + step) % count + count) % count;
         changed = true;
     }
-    rowLabel(r, label, sub);
     auto* dl = ImGui::GetWindowDrawList();
-    const float cy = r.bb.GetCenter().y;
+    const float cy = r.control.GetCenter().y;
     const bool lit = r.hovered || r.focused;
     const auto arrowColor = [&](const ImRect& box) {
         return ink(r.hovered && box.Contains(mouse) ? color::accent : lit ? color::text2 : color::muted);
