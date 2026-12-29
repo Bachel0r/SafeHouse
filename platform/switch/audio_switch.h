@@ -140,6 +140,8 @@ struct IXAudio2Voice
         float volume = 1.0f;
         std::array<Send, 4> sends{};
         unsigned sendCount = 0;
+        float rear = 0.0f, center = 0.0f, front = 1.0f;
+        bool pad = false;
     };
     IXAudio2* engine;
     UINT32 channels, sampleRate;
@@ -147,6 +149,12 @@ struct IXAudio2Voice
     float volume = 1.0f;
     std::array<Send, 4> sends{};
     unsigned sendCount = 0;
+    // (the Wii U's surround output) the part of the voice behind the listener and in the middle, as gains of its power
+    float rear = 0.0f, center = 0.0f, front = 1.0f;
+    bool stream = false;                // (the Wii U) a stream refilled as it plays: its running dry is logged
+    unsigned dry = 0;                   // the frames it had nothing to play
+    bool ended = false;                 // its last buffer was its end
+    bool pad = false;                   // (the Wii U) heard from the GamePad only
     bool dead = false;                  // destroyed during a mix pass (freed at its end)
 
     IXAudio2Voice(IXAudio2* owner, UINT32 count, UINT32 rate) : engine(owner), channels(count), sampleRate(rate) {}
@@ -156,6 +164,16 @@ struct IXAudio2Voice
     HRESULT SetOutputMatrix(IXAudio2Voice* destination, UINT32 sourceChannels, UINT32 destinationChannels, const float* levels,
                             UINT32 = XAUDIO2_COMMIT_NOW);
     HRESULT SetOutputVoices(const XAUDIO2_VOICE_SENDS* outputs);
+    void SetSurround(float gRear, float gCenter, float gFront)
+    {
+        std::lock_guard<std::mutex> lock(levelsLock);
+        rear = gRear, center = gCenter, front = gFront;
+    }
+    void SetPad(bool f)
+    {
+        std::lock_guard<std::mutex> lock(levelsLock);
+        pad = f;
+    }
     void GetVoiceDetails(XAUDIO2_VOICE_DETAILS* details);
     virtual void DestroyVoice() = 0;
     // (the mixer) the levels now
@@ -226,6 +244,8 @@ struct IXAudio2
     std::vector<IXAudio2EngineCallback*> callbacks;
     std::vector<IXAudio2Voice*> graveyard;        // voices destroyed during the pass running now
     IXAudio2MasteringVoice* master = nullptr;
+    float* extra = nullptr;             // (the Wii U) this pass's rear left, rear right and centre (frames x 3), or none
+    float* pad = nullptr;               // (the Wii U) this pass's GamePad-only sounds (frames x 2), or none
     bool mixing = false;
 
     HRESULT CreateMasteringVoice(IXAudio2MasteringVoice** out, UINT32 channels = XAUDIO2_DEFAULT_CHANNELS,

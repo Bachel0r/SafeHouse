@@ -114,12 +114,20 @@ const std::vector<LO*>& AploJtList(SW* psw, JTL jtl)
     std::vector<LO*>& a = s_aaplo[jtl];
     a.clear();
     if (!psw) return a;
-    for (CID cid = 0; cid < CID_Max; ++cid)
+    // (the classes of each list looked up once: the class table is constant)
+    static std::array<std::vector<CID>, JTL_Max> s_aacid;
+    static bool s_fListed = false;
+    if (!s_fListed)
     {
-        const CLS& c = g_acls[cid];
-        if (!FJtListAdd(c, jtl)) continue;
+        s_fListed = true;
+        for (size_t j = 0; j < s_aacid.size(); ++j)
+            for (CID cid = 0; cid < CID_Max; ++cid)
+                if (FJtListAdd(g_acls[cid], static_cast<JTL>(j))) s_aacid[j].push_back(cid);
+    }
+    for (CID cid : s_aacid[jtl])
+    {
         for (LO* plo : psw->mpcidaplo[cid])
-            if (FJtInList(plo, jtl)) a.push_back(plo);
+            if (plo && plo->pcls == &g_acls[cid] ? plo->fInWorld && !plo->fRemoved : FJtInList(plo, jtl)) a.push_back(plo);
     }
     (void)s_pswLists;
     (void)s_nStampLists;

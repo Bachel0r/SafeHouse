@@ -41,6 +41,7 @@ bool FSettingFlag(const char* name);
 int32_t* PnProgressSlot(const std::vector<std::string>& apath);
 // the same by the path's symbols (an option of kind 22: the original's progress references, 0x2581C0 / 0x258200)
 CRef RefGetProgressKey(const std::vector<int16_t>& akey);
+int CProgressTrue(const std::vector<int16_t>& akey, int c);   // (how many of akey + 0 .. c - 1 are true)
 int NSymProgress(const std::string& name);
 std::string StrProgressKey(const std::vector<int16_t>& akey);   // (debug) the path's names  // orig 0x1D8720: a path element's symbol
 bool FSetProgressKey(const std::vector<int16_t>& akey, const CRef& ref);

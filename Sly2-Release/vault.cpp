@@ -118,7 +118,7 @@ int CClueNeeded() { return 30; }
 // elements: the episode's levels), and for each one counts the bits of its afClue leaf's 32-bit word. The levels
 // are the world records sharing the current record's key but for its last element. (Ep1's vault is in an interior,
 // world 4, while its bottles are saved under the hub's level: counting only the current level gave 0.)
-int CClueCollected()
+int CClueCollectedSlow()
 {
     const auto& awrec = AwrecWorlds();
     const int i = g_transition.iwrecCur;
@@ -155,6 +155,53 @@ int CClueCollected()
     }
     return c;
 }
+#ifdef __WIIU__
+int CClueCollectedFast()
+{
+    const auto& awrec = AwrecWorlds();
+    const int i = g_transition.iwrecCur;
+    if (i < 0 || i >= static_cast<int>(awrec.size()) || awrec[i].an.empty()) return 0;
+    const std::vector<uint16_t>& anCur = awrec[i].an;
+    const int16_t symClue = static_cast<int16_t>(NSymProgress("afClue"));
+    // (the markers and the HUD ask every frame: each level's bits read together, CProgressTrue)
+    std::vector<const std::vector<uint16_t>*> apanDone;
+    apanDone.reserve(awrec.size());
+    std::vector<int16_t> akeyLevel;
+    int cbit = 0;
+    for (const WREC& w : awrec)
+    {
+        if (w.an.size() != anCur.size() || !std::equal(anCur.begin(), anCur.end() - 1, w.an.begin())) continue;
+        if (std::any_of(apanDone.begin(), apanDone.end(), [&](const std::vector<uint16_t>* p) { return *p == w.an; })) continue;
+        apanDone.push_back(&w.an);
+        akeyLevel.assign(w.an.begin(), w.an.end());
+        akeyLevel.push_back(symClue);
+        cbit += CProgressTrue(akeyLevel, 32);
+    }
+    return cbit;
+}
+int CClueCollected()
+{
+    if (static bool s_fTold = std::getenv("SLY2N_CLUECHECK") == nullptr; !s_fTold && g_transition.iwrecCur >= 0)
+    {
+        s_fTold = true;   // (test: both ways of counting over saves of random bits)
+        static GAMESAVE s_gsKeep;
+        s_gsKeep = g_gamesave;
+        uint32_t seed = 1;
+        int cwrong = 0, cmin = 1 << 20, cmax = 0;
+        for (int k = 0; k < 50; ++k)
+        {
+            for (int ib = 0; ib < 0x5400; ++ib) seed = seed * 1664525u + 1013904223u, g_gamesave.ab[ib] = uint8_t(seed >> 24) & (k & 1 ? 0xFF : uint8_t(seed >> 16));
+            const int a = CClueCollectedSlow(), b = CClueCollectedFast();
+            cwrong += a != b, cmin = std::min(cmin, a), cmax = std::max(cmax, a);
+        }
+        g_gamesave = s_gsKeep;
+        std::printf("cluecheck: 50 saves, %d different, %d to %d clues, now %d and %d\n", cwrong, cmin, cmax, CClueCollectedSlow(), CClueCollectedFast());
+    }
+    return CClueCollectedFast();
+}
+#else
+int CClueCollected() { return CClueCollectedSlow(); }
+#endif
 
 // orig: 0x001C8110 / 0x001C8188 (the world's fVault)
 bool FVaultOpened()

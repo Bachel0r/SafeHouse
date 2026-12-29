@@ -33,6 +33,7 @@ struct SNDHOOKS
     // 0x2DDF40 + 0x90) and its rotation world -> camera (the matrix at 0x2DDFA0, as 0x1A7348(0, mat, d) uses
     // it). False: no listener (sounds are heard at full volume, centered).
     bool (*pfnListener)(glm::vec3* ppos, glm::mat3* pmatWorldToCamera) = nullptr;
+    glm::vec3 (*pfnEye)() = nullptr;   // (surround output: the camera's place, for the directions)
     // A sound source (an ALO: bit 60 of +0x28 its "alive" flag, 0x1A6F00 a local point to world).
     bool (*pfnFSourceAlive)(void* psrc) = nullptr;
     glm::vec3 (*pfnSourcePosWorld)(void* psrc, const glm::vec3& posLocal) = nullptr;
@@ -168,6 +169,7 @@ public:
     void Requests() override;                      // 0x1FBFB0
     void OnAudible(int fInaudible) override;       // 0x1FC018
     int m_sfxid = 0;                               // +0x60
+    bool m_fPad = false;                           // (the Wii U) heard from the GamePad only
     // (PC addition, pcloader.h: a kept world's sound, from its own bank: set by PsndNewPlainBank, or found by its
     // source's world through g_pfnPcSndBank)
     uint32_t m_hbankPc = 0;

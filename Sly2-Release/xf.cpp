@@ -56,6 +56,9 @@ void SetRows3(glm::mat4& m, const glm::mat3& r)
     m[1] = glm::vec4(r[1], 0.0f);
     m[2] = glm::vec4(r[2], 0.0f);
 }
+#ifdef __WIIU__
+void SetRows3(XFMAT& m, const glm::mat3& r) { SetRows3(m.Written(), r); }
+#endif
 glm::mat3 Mat3FromSeg(const XF* pxf)
 {
     return glm::mat3(glm::vec3(pxf->aseg[0]), glm::vec3(pxf->aseg[1]), glm::vec3(pxf->aseg[2]));
@@ -855,11 +858,16 @@ void UpdateAloXfs(ALO* palo, float t, float dt)
         // the world matrix: the parent's world times the local; the parent's stamp if newer
         if (XF* par = r->pxfRef)
         {
+#ifdef __WIIU__
+            if (par != r) glm::MulInto(r->matWorld, par->matWorld, r->mat);   // (in place: no temporary copied)
+            else
+#endif
             r->matWorld = par->matWorld * r->mat;
             r->nStamp = std::max(par->nStamp, r->nStamp);
         }
         else
             r->matWorld = r->mat;
+        r->NoteWorldWritten();
     }
     // the object's flags lose bit 4 when nothing moved (its transforms sleep until a mode change marks them)
     if (fp) SetGrfUpdOfLo(palo, GrfUpdOfLo(palo) & ~4u);
@@ -875,11 +883,16 @@ void UpdateAloXfWorlds(ALO* palo)
         XF* r = up.get();
         if (XF* par = r->pxfRef)
         {
+#ifdef __WIIU__
+            if (par != r) glm::MulInto(r->matWorld, par->matWorld, r->mat);   // (in place: no temporary copied)
+            else
+#endif
             r->matWorld = par->matWorld * r->mat;
             r->nStamp = std::max(par->nStamp, r->nStamp);
         }
         else
             r->matWorld = r->mat;
+        r->NoteWorldWritten();
     }
     PostUpdateAloXfs(palo);  // 0x22FA20 (xfphys.cpp)
 }

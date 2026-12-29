@@ -1,4 +1,5 @@
 #include "savedata.h"
+#include "../platform/endian.h"
 #include "worldglobals.h"
 
 #include "sw.h"
@@ -116,6 +117,12 @@ void SetProgressLayout(const PROGRESS& progress)
         std::memcpy(&e.ib, p + 4, 2);
         std::memcpy(&e.iChild, p + 6, 2);
         std::memcpy(&e.iSibling, p + 8, 2);
+        // (the records are the world file's bytes, little-endian: on the Wii U unswapped no path resolved, so no coins, gadgets,
+        // power or tasks were kept and every save was empty)
+        e.ch = cane::endian::FromLe(e.ch);
+        e.ib = cane::endian::FromLe(e.ib);
+        e.iChild = cane::endian::FromLe(e.iChild);
+        e.iSibling = cane::endian::FromLe(e.iSibling);
     }
 }
 
@@ -128,6 +135,7 @@ void ValidateGameSave()
     for (uint8_t b : ab) sum += b;
     uint16_t n16;
     std::memcpy(&n16, ab.data() + ab.size() - 6, 2);
+    n16 = cane::endian::FromLe(n16);
     const int32_t n = n16;
     int32_t nSave, sumSave;
     std::memcpy(&nSave, g_gamesave.ab + 0x5400, 4);
@@ -231,6 +239,30 @@ bool FSetProgress(const std::vector<std::string>& apath, const CRef& ref)
     int n = 0;
     if (!FFindEntry(apath, &pe, &n) || pe->kind == -1) return false;
     return FSetEntry(pe, n, ref);
+}
+
+// How many of the values akey + 0 .. akey + c - 1 are true (each as RefGetProgressKey gives it, one walk for all)
+int CProgressTrue(const std::vector<int16_t>& akey, int c)
+{
+    std::vector<int> akeyN = AkeyFromS16(akey);
+    akeyN.push_back(0);
+    const PENT* pe = nullptr;
+    int n = 0, ctrue = 0;
+    const bool fFound = FFindEntryKey(akeyN, &pe, &n);
+    const bool fTogether = fFound && pe->fIndexed && pe->ch == akey.back();   // (the last element is the entry's index)
+    for (int i = 0; i < c; ++i)
+    {
+        if (fTogether) n = i;
+        else
+        {
+            akeyN.back() = i;
+            if (!FFindEntryKey(akeyN, &pe, &n)) continue;
+        }
+        if (pe->kind == -1) continue;
+        const CRef r = RefGetEntry(pe, n);
+        if ((r.m_tagk == TAGK_Bool && r.m_bool) || (r.m_tagk == TAGK_S32 && r.m_n)) ++ctrue;
+    }
+    return ctrue;
 }
 
 bool FSetProgressKey(const std::vector<int16_t>& akey, const CRef& ref)

@@ -25,6 +25,12 @@
 #include "sw.h"
 #include "shd.h"
 #include "splicemap.h"
+#ifdef __WIIU__
+#include "../platform/wiiu/wiiu_runtime.h"
+#define LOADTICK(sz) CaneWiiU::LoadTick(sz)
+#else
+#define LOADTICK(sz) ((void)0)
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -125,6 +131,7 @@ OPTVAL ReadOptionValue(int k, CBinaryInputStream* pbis)
         const int c = pbis->U16Read();
         v.an.resize(c);
         pbis->Read(static_cast<std::size_t>(c) * 2, v.an.data());
+        for (int16_t& n : v.an) n = cane::endian::FromLe(n);
         break;
     }
     case 8: case 18: case 24:
@@ -447,6 +454,7 @@ int IspliceBlockCur(SW* psw);  // splicemap.cpp (debug)
 // orig 0x0013E3C8 PloNew
 LO* PloNew(CID cid, SW* psw, ALO* paloParent, OID oid, int iframe)
 {
+    LOADTICK("objects");
     CLS* pcls = PclsFromCid(cid);
     if (!pcls || !pcls->pfnNew)
         throw std::runtime_error("PloNew: class " + StrClassName(cid) + " cannot be created");
@@ -685,6 +693,7 @@ void LoadSwObjsFromBrx(SW* psw, ALO* paloParent, CBinaryInputStream* pbis, LOSIN
         {
             if (k * 2 > static_cast<int>(sizeof(as))) throw std::runtime_error("LoadSwObjsFromBrx: filter list too long");
             pbis->Read(static_cast<std::size_t>(k) * 2, as);
+            for (int i = 0; i < k; ++i) as[i] = cane::endian::FromLe(as[i]);
         }
         LOSINK* psinkCur = psink;
         const CID cid = pbis->S16Read();
