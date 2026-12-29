@@ -279,6 +279,8 @@ public:
         ImGui::SameLine(0, px(18));
         pane(area.x - railW - px(24), area.y, gameRunning);
     }
+    // Whether the pad/keyboard focus is on the categories (Left from there leaves the page).
+    bool categoriesFocused() const { return m_railFocused; }
     void drawDialogs() {
         if (auto r = m_installDialog.poll()) {  // "Choose a folder…" (Games: where games install)
             if (r->status == filedialog::Status::Chosen) setInstallRoot(path(r->path));
@@ -758,6 +760,7 @@ private:
             focusRing(bb, id, px(8));
             recordLayout(names[static_cast<size_t>(i)], bb);
         }
+        m_railFocused = ImGui::IsWindowFocused();
         ImGui::EndChild();
     }
     void describe(const char* help) {
@@ -3160,6 +3163,7 @@ private:
     bool m_captureController = false, m_captureArmed = false, m_saveOk = true, m_volumeDirty = false, m_debug = false;
     bool m_focusRows = false;
     bool m_paneFocused = false, m_focusRail = false, m_scrollTop = false, m_fixture = false;
+    bool m_railFocused = false;
     std::string m_help, m_captureNote, m_saveFolderHelp, m_logFolderText;
     GameId m_game = GameId::Sly1;
     // (the Hackpack's own keys, kept in the file's unknown keys: set again after commit() re-reads them from disk)
