@@ -519,6 +519,11 @@ def main():
             entries = {e["label"]: e for e in json.loads(layout.read_text())["entries"]}
             assert r.returncode == 0 and 0 < entries["credits-decompilation"]["y"] < 200, entries.get("credits-decompilation")
             assert "credits-link https://github.com/NaGaa95/sly3-decomp" in entries, sorted(entries)
+            # a window lower than the list of developers: its card holds every one of them, the credits start below it
+            r = run([copied, "--screenshot", shots / "about-low.png", "--screen", "about", "--size", "1560x720", "--dump-layout", layout], env=env)
+            entries = {e["label"]: e for e in json.loads(layout.read_text())["entries"]}
+            card, last = entries["credits-developers"], entries[f"developer {developers[-1]}"]
+            assert r.returncode == 0 and card["h"] > 720 and last["y"] + last["h"] <= card["y"] + card["h"] + 1 <= entries["about-credits"]["y"], (card, last, entries["about-credits"])
             print(f"About page: {len(credit_ids)} credit sections, {len(credit_links)} links, the {len(developers)} developers")
 
         # ---- the import from a synthetic Sly Collection folder (a made-up menu in the disc's formats)

@@ -427,14 +427,19 @@ inline void creditLink(const char* label, const char* url, float width) {
 }
 // The developers (launcher/credits.h): each one's picture in a round frame, the name and the role. The frame takes
 // the developer's colour under the pointer.
+// (drawn on the page itself, not as a child card: a child grows at most to the window's height, which the list exceeds)
 inline void developersCard(float width) {
-    beginCard("about-developers", { width, 0 }, 24);
-    const ImVec2 cardTop = ImGui::GetCursorScreenPos();
+    auto* dl = ImGui::GetWindowDrawList();
+    const float pad = px(24);
+    const ImVec2 cardMin = ImGui::GetCursorScreenPos(), cardTop{ cardMin.x + pad, cardMin.y + pad };
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    ImGui::SetCursorScreenPos(cardTop);
+    ImGui::BeginGroup();
     heading(tr("Developers"));
     gap(4);
-    auto* dl = ImGui::GetWindowDrawList();
     const float d = px(64), r = d * 0.5f;
-    const float avail = ImGui::GetContentRegionAvail().x;
+    const float avail = width - pad * 2;
     // two columns when each still has room for a role on two lines
     const int columns = avail >= px(640) ? 2 : 1;
     const float colW = (avail - px(16) * float(columns - 1)) / float(columns);
@@ -468,10 +473,15 @@ inline void developersCard(float width) {
         ++i;
     }
     y += rowH;
-    ImGui::SetCursorScreenPos(origin);
-    ImGui::Dummy({ avail, y - origin.y });
+    ImGui::EndGroup();
     recordLayout("credits-developers", ImRect(cardTop, { cardTop.x + avail, y }));
-    endCard();
+    const ImVec2 cardMax{ cardMin.x + width, y + pad };
+    dl->ChannelsSetCurrent(0);
+    dl->AddRectFilled(cardMin, cardMax, ink(color::surface), px(12));
+    dl->AddRect(cardMin, cardMax, ink(color::border), px(12), 0, px(1));
+    dl->ChannelsMerge();
+    ImGui::SetCursorScreenPos(cardMin);
+    ImGui::Dummy({ width, cardMax.y - cardMin.y });
 }
 inline void aboutPage() {
     ImGuiWindow* page = ImGui::GetCurrentWindow();
