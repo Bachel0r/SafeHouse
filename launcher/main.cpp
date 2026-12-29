@@ -825,8 +825,9 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         const ImGuiWindow* pageWindow = ImGui::GetCurrentWindow();
         ImGui::EndChild();
         ImGui::PopStyleColor();
-        // Left from a game page's leftmost control goes to the rail.
-        if (shell.view == ui::View::Game && GImGui->NavWindow == pageWindow && !shell.railFocused() && ui::navLeavesLeft()) shell.focusRail();
+        // Left from a game page's leftmost control or the settings' categories goes to the rail.
+        const bool leftColumn = (shell.view == ui::View::Game && GImGui->NavWindow == pageWindow) || (shell.view == ui::View::Settings && settings.categoriesFocused());
+        if (leftColumn && !shell.railFocused() && ui::navLeavesLeft()) shell.focusRail();
         shell.rail(size);
         shell.quitDialog([&] {
             if (!fixture) glfwSetWindowShouldClose(window, true);
