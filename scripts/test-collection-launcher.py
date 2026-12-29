@@ -501,11 +501,14 @@ def main():
         credit_ids, credit_links = shared_credits()
         developers = credits_developers()
         if have_display:
-            for size in ("1280x4000", "480x4320"):  # (a phone-narrow page; the fixture window stops at 4320 lines)
-                out = shots / f"about-{size}.png"
-                r = run([copied, "--screenshot", out, "--screen", "about", "--size", size, "--dump-layout", layout], env=env)
-                assert r.returncode == 0 and out.is_file(), r
-                labels = {e["label"] for e in json.loads(layout.read_text())["entries"]}
+            # (a phone-narrow page is taller than 4320 lines, where the fixture window stops: its top, then its end)
+            for size, screens in (("1280x4000", ("about",)), ("480x4320", ("about", "about:decompilation"))):
+                labels = set()
+                for i, screen in enumerate(screens):
+                    out = shots / f"about-{size}-{i}.png"
+                    r = run([copied, "--screenshot", out, "--screen", screen, "--size", size, "--dump-layout", layout], env=env)
+                    assert r.returncode == 0 and out.is_file(), r
+                    labels |= {e["label"] for e in json.loads(layout.read_text())["entries"]}
                 missing = {f"credits-{i}" for i in credit_ids} - labels
                 assert not missing, (size, sorted(missing))
                 missing = {f"credits-link {u}" for u in credit_links if not u.startswith("https://discord") and "patreon" not in u} - labels

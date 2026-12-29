@@ -207,6 +207,10 @@ cmake --build --preset linux-release --parallel 4
 - **cooperbooperscooper:** the First Person VR mode.
 - **fyrnas:** the Mali GPU shader fix on Android.
 - **maxigasparini:** configurable game and disc image folders.
+- **eliasm4r:** many Sly 3 fixes, Android and launcher improvements.
+- **ridwanc12:** PS3 HD textures for Sly 3.
+- **borjavelez:** the fix for the crash at the end of Sly 2's prologue.
+- **Xarishark:** RecompLauncher support.
 - **HoshiYumeHime** (DeviantArt): the SafeHouse logo and the app icon.
 - **SteamGridDB artists** (ctwoafiveb, Benuno, AnimeFan69, Spaghetti Overlord, Pedrogon18, RealSayakaMaizono, Nuke,
   simenfje, FrostWolf): the Steam library artwork (`launcher/assets/steam/CREDITS.md`).
