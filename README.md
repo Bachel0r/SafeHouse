@@ -11,12 +11,11 @@
 </p>
 
 <p align="center">
-  <a href="downloads/slyforge-sdk/README.md#downloads"><b>Sly 3 for Windows</b></a> ·
-  <a href="https://github.com/FridiNaTor1/SafeHouse/releases">Upstream downloads</a> ·
+  <a href="https://github.com/FridiNaTor1/SafeHouse/releases"><b>Download</b></a> ·
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/DEBUG-MENU.md">Debug menu</a> ·
   <a href="docs/MODDING.md">Modding</a> ·
-  <a href="https://mr-shakos.github.io/SafeHouse/slyforge/"><b>SlyForge Studio</b></a> ·
+  <a href="https://mr-shakos.github.io/SafeHouse/slyforge/">SlyForge Studio</a> ·
   <a href="docs/BUILDING.md">Building</a> ·
   <a href="docs/FAQ.md">FAQ</a> ·
   <a href="https://discord.com/invite/SfvzvMg7Mk">Discord</a>
@@ -43,42 +42,9 @@ Supported discs: Sly 1 from the USA, Europe, Japan and Korea; Sly 2 from the USA
 Korea; Sly 3 from the USA (`SCUS-97464`), Europe (`SCES-53409`) and Korea
 (`SCKA-20063`). Bentley's Hackpack uses the USA release (NPUA80882).
 
-## SlyForge Studio for Sly 3
-
-[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Get started](https://mr-shakos.github.io/SafeHouse/slyforge/#start) · [Play a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) · [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/)
-
-**Astra Jetpack Pro comes pre-installed on supported new SafeHouse installations.**
-Open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the gadget menu, jump and hold its assigned button. You can [remove or restore it](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) at any time.
-
-| [Fly over Venice with Astra](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) | [Plan a patrol in the original level](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) |
-| :---: | :---: |
-| ![In-game flight over a Venetian canal with the jetpack's fuel gauge visible](downloads/slyforge-sdk/media/sly3-astra-flight.png) | ![The Venice hub from above with a guard selected in SlyForge](downloads/slyforge-sdk/media/sly3-level-top.png) |
-
-| What you want to do | Where to start |
-| --- | --- |
-| Make your first mod | [Install Studio on Windows x64](downloads/slyforge-sdk/Studio.md), open a sample and press **F5** to playtest using your own game files. |
-| Build a car | [Explore the Canal Coupé GT in 3D](https://mr-shakos.github.io/SafeHouse/slyforge/garage/), [compare its headlights in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/garage/#road) or [get the Blender file, Studio project and matching Windows preview](downloads/slyforge-sdk/samples/canal-coupe-gt/). |
-| Design a level or gadget | [Draw patrols and edit lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) or [edit Astra’s model, animation and effects](downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md) with the included tools. |
-| Write a shader | [Try GLSL in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), open [Studio Look](downloads/slyforge-sdk/samples/shader-studio/README.md) or [compare POM and PBR in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/#materials). |
-| Write a C++ mod | Follow [Harbor Light](downloads/slyforge-sdk/guide/Harbor-Light.md), then [search the API and browse the headers](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/#headers). |
-| Share your work | Keep the editable `.slyn` project. Export one [`.sly3mod` for PAL and USA](downloads/slyforge-sdk/universal/README.md) and check the target build supports the APIs you use. |
-
-<details>
-<summary><b>Inside SlyForge</b> · Models, lighting, shaders and the mod manager</summary>
-
-| [Model Studio](downloads/slyforge-sdk/Studio.md#try-astra-jetpack-pro) | [Water and lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) |
-| :---: | :---: |
-| ![Astra's individual parts and boost timeline](downloads/slyforge-sdk/media/studio-model-11.png) | ![Exposure and moonlight controls with an in-game shot of Venice Canal](downloads/slyforge-sdk/media/sly3-lighting.png) |
-| **[Shader Studio](downloads/slyforge-sdk/Studio.md#write-a-shader)** | **[SafeHouse Mods](docs/SLY3-MODS.md)** |
-| ![Editing a GLSL shader in the desktop editor](downloads/slyforge-sdk/media/sly3-shader-studio.png) | ![Astra enabled in the launcher with controls to configure or remove it](downloads/slyforge-sdk/media/sly3-mods.png) |
-
-[Explore the editor gallery in English or Dutch](https://mr-shakos.github.io/SafeHouse/slyforge/#tools)
-
-</details>
-
 ## Download and play
 
-1. For **Sly 3 with SlyForge mods** on Windows x64, see the [game and editor downloads](downloads/slyforge-sdk/README.md#downloads). For the other games and platforms, choose a package from [upstream releases](https://github.com/FridiNaTor1/SafeHouse/releases).
+1. Get the latest package from the **[Releases page](https://github.com/FridiNaTor1/SafeHouse/releases)**:
 
    | System | Package |
    | --- | --- |
@@ -107,6 +73,38 @@ The launcher keeps itself up to date: it checks for a new release at startup and
 and games alone ([details](docs/FAQ.md#how-do-i-update)).
 On the Steam Deck, install in Desktop Mode, then use **Add to Steam** on the game's page. More help:
 [FAQ and troubleshooting](docs/FAQ.md).
+
+## SlyForge Studio for Sly 3
+
+[Download Studio](https://mr-shakos.github.io/SafeHouse/slyforge/#download) · [Get started](https://mr-shakos.github.io/SafeHouse/slyforge/#start) · [Play a mod](https://mr-shakos.github.io/SafeHouse/slyforge/#mods) · [Shader Studio](https://mr-shakos.github.io/SafeHouse/slyforge/lab/) · [SDK reference](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/)
+
+**Astra Jetpack Pro** is an example mod that comes with SafeHouse, switched off. To try it, open **Sly 3 → Mods**, review its permissions and enable it. Equip it in the gadget menu, jump and hold its assigned button. You can [remove or restore it](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) at any time.
+
+| [Fly over Venice with Astra](docs/SLY3-MODS.md#try-the-included-astra-jetpack-pro) | [Plan a patrol in the original level](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) |
+| :---: | :---: |
+| ![In-game flight over a Venetian canal with the jetpack's fuel gauge visible](downloads/slyforge-sdk/media/sly3-astra-flight.png) | ![The Venice hub from above with a guard selected in SlyForge](downloads/slyforge-sdk/media/sly3-level-top.png) |
+
+| What you want to do | Where to start |
+| --- | --- |
+| Make your first mod | [Install Studio on Windows x64](downloads/slyforge-sdk/Studio.md), open a sample and press **F5** to playtest using your own game files. |
+| Build a car | [Explore the Canal Coupé GT in 3D](https://mr-shakos.github.io/SafeHouse/slyforge/garage/), [compare its headlights in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/garage/#road) or [get the Blender file, Studio project and matching Windows preview](downloads/slyforge-sdk/samples/canal-coupe-gt/). |
+| Design a level or gadget | [Draw patrols and edit lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) or [edit Astra’s model, animation and effects](downloads/slyforge-sdk/samples/astra-jetpack-pro/README.md) with the included tools. |
+| Write a shader | [Try GLSL in your browser](https://mr-shakos.github.io/SafeHouse/slyforge/lab/), open [Studio Look](downloads/slyforge-sdk/samples/shader-studio/README.md) or [compare POM and PBR in Venice](https://mr-shakos.github.io/SafeHouse/slyforge/#materials). |
+| Write a C++ mod | Follow [Harbor Light](downloads/slyforge-sdk/guide/Harbor-Light.md), then [search the API and browse the headers](https://mr-shakos.github.io/SafeHouse/slyforge/sdk/#headers). |
+| Share your work | Keep the editable `.slyn` project. Export one [`.sly3mod` for PAL and USA](downloads/slyforge-sdk/universal/README.md) and check the target build supports the APIs you use. |
+
+<details>
+<summary><b>Inside SlyForge</b> · Models, lighting, shaders and the mod manager</summary>
+
+| [Model Studio](downloads/slyforge-sdk/Studio.md#try-astra-jetpack-pro) | [Water and lighting](downloads/slyforge-sdk/Studio.md#start-a-level-or-change-the-light) |
+| :---: | :---: |
+| ![Astra's individual parts and boost timeline](downloads/slyforge-sdk/media/studio-model-11.png) | ![Exposure and moonlight controls with an in-game shot of Venice Canal](downloads/slyforge-sdk/media/sly3-lighting.png) |
+| **[Shader Studio](downloads/slyforge-sdk/Studio.md#write-a-shader)** | **[SafeHouse Mods](docs/SLY3-MODS.md)** |
+| ![Editing a GLSL shader in the desktop editor](downloads/slyforge-sdk/media/sly3-shader-studio.png) | ![Astra enabled in the launcher with controls to configure or remove it](downloads/slyforge-sdk/media/sly3-mods.png) |
+
+[Explore the editor gallery in English or Dutch](https://mr-shakos.github.io/SafeHouse/slyforge/#tools)
+
+</details>
 
 ## PC features
 

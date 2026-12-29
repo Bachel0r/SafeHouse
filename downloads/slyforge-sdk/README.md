@@ -14,7 +14,7 @@ SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the
 
 **Canal Coupé GT** · [Try the interactive garage](https://mr-shakos.github.io/SafeHouse/slyforge/garage/) or [get the mod, editable Studio project and Blender source](samples/canal-coupe-gt/). The four headlights and revised driving contacts use the [GT preview for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-canal-gt-1.0.0). This additional project ships separately from the six Studio examples.
 
-**[SafeHouse for Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/latest)** · Choose **Setup.exe** for an installation or **Portable.zip** for a separate folder. Import your own Sly 3 disc. You only need Studio if you want to edit a mod.
+**[SafeHouse](https://github.com/FridiNaTor1/SafeHouse/releases/latest)** · Choose **Setup.exe** for an installation or **Portable.zip** for a separate folder. Import your own Sly 3 disc. You only need Studio if you want to edit a mod.
 
 | I want to… | Choose a download |
 | --- | --- |
@@ -22,7 +22,7 @@ SlyForge builds playable `.sly3mod` packages for SafeHouse. Start by driving the
 | Play with the sample mods | [Five mods with C++ source](universal/README.md) plus [Studio Look](samples/shader-studio/README.md) and [two Venice Canal looks with projects](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/Venice-Canal-1.0.0.zip). Each playable file supports both Europe and USA. Use a game build that supports the features in your mod. |
 | Use the portable command line | [Windows x64](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SlyForge-Portable-win-x64.zip) · [Linux x64](https://github.com/Mr-Shakos/SafeHouse/releases/download/slyforge-studio-1.1.0/SlyForge-Portable-linux-x64.zip) · [Toolchain and Linux requirements](../../tools/SlyForgeSDK/portable/README.md) |
 
-Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Studio and SafeHouse use separate version numbers. The [Studio release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-studio-1.1.0) includes a test runtime. [Upstream builds for other platforms](https://github.com/FridiNaTor1/SafeHouse/releases/latest) may support a different set of mod features.
+Match **PAL** to Europe v1.00 (`SCES-53409`) or **USA** to the US disc (`SCUS-97464`). Studio and SafeHouse use separate version numbers. The [Studio release](https://github.com/Mr-Shakos/SafeHouse/releases/tag/slyforge-studio-1.1.0) includes a test runtime. The [SafeHouse releases](https://github.com/FridiNaTor1/SafeHouse/releases/latest) have the builds for every platform.
 
 ### Older Windows R2 downloads
 
