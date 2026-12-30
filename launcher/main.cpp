@@ -41,7 +41,9 @@
 #else
 #include "ui/sly3_mod_page.h"
 #endif
+#include "gpu_choice.h"
 #include "startup_log.h"
+#include "window_picture.h"
 #include "update.h"
 #include "launcher_game_sly1.h"
 #include "launcher_game_sly2.h"
@@ -605,6 +607,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     cane::startup::step("drawing the first frame");
     int frames = 0, languageGeneration = cane::l10n::generation();
     bool waitingForImport = false;
+    cane::WindowPicture picture;
     ui::TouchScroll touchScroll;  // (a finger drags the page it is on)
     bool blockedLastFrame = false, wasBusy = false, windowHidden = false, wasFocused = false;
     std::string lastLabel;
@@ -904,9 +907,11 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
         if (offscreen) glBindFramebuffer(GL_FRAMEBUFFER, offscreen->fbo);
         int fw = width, fh = height;
         if (!fixture) glfwGetFramebufferSize(window, &fw, &fh);
+        if (!fixture) picture.bind(fw, fh);
         glViewport(0, 0, fw, fh);
         glClearColor(ui::vec(ui::color::bg).x, ui::vec(ui::color::bg).y, ui::vec(ui::color::bg).z, 1);
         glClear(GL_COLOR_BUFFER_BIT);
+        if (!fixture) picture.cleared(window, fw, fh, ui::vec(ui::color::bg).x, ui::vec(ui::color::bg).y, ui::vec(ui::color::bg).z);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         // A live drop fixture should finish at the next user decision, or
         // after the transaction, never by cancelling a large import on exit.
@@ -921,7 +926,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
             if (!fixture->layoutPath.empty()) dumpLayout(cane::path(fixture->layoutPath), focus, shell);
             glfwSetWindowShouldClose(window, true);
         }
-        if (!fixture) cane::startup::present(window);
+        if (!fixture) picture.show(window);
 #ifdef CANE_BUNDLED_JETPACK
         if (offerJetpack && !job.busy && !glfwWindowShouldClose(window)) {
             offerJetpack = false;
@@ -946,6 +951,7 @@ int desktop(cane::LauncherBackend& backend, const ui::fixtures::Options* fixture
     editorPage.releaseGraphics();
     sly3Mods.releaseGraphics();
 #endif
+    picture.release();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
@@ -1228,7 +1234,7 @@ int collectionDesktop(cane::LauncherBackend& backend, const ui::fixtures::Option
             }
             glfwSetWindowShouldClose(window, true);
         }
-        if (!fixture) cane::startup::present(window);
+        if (!fixture) cane::startup::present(window, [&] { glfwSwapBuffers(window); });
     }
     try {
         if (!fixture) rememberMonitor(backend, window);

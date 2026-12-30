@@ -259,15 +259,16 @@ inline void describeGraphics(GLFWwindow* window) {
     }
 #endif
 }
-// Around each glfwSwapBuffers until the start is over (ten seconds of frames).
+// Around each `show` (glfwSwapBuffers or window_picture.h) until the start is over (ten seconds of frames).
 inline bool watching() {
     auto& s = detail::state();
     std::lock_guard lock(s.mutex);
     return s.active && !s.done;
 }
-inline void present(GLFWwindow* window) {
+template <class Show>
+void present(GLFWwindow* window, Show&& show) {
     if (!watching()) {
-        glfwSwapBuffers(window);
+        show();
         return;
     }
     auto& s = detail::state();
@@ -283,7 +284,7 @@ inline void present(GLFWwindow* window) {
              glGetError());
     }
     const auto before = detail::Clock::now();
-    glfwSwapBuffers(window);
+    show();
     const double took = detail::seconds(detail::Clock::now() - before), total = detail::seconds(detail::Clock::now() - s.begin);
     s.slowest = std::max(s.slowest, took);
     if (tell) step("frame %d is shown (%.1f ms)", frame, took * 1000);
