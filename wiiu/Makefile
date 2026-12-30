@@ -120,20 +120,28 @@ $(GEN)/prompts/gamecontrollerdb_txt.h: $(ROOT)/Libraries/gamecontrollerdb/gameco
 	@mkdir -p $(GEN)/prompts
 	$(PYTHON) $(ROOT)/cmake/switch_embed.py $@ cane_gamecontrollerdb $<
 
+# (on Windows the compiler writes C:/ in the .d files where make has /c/: without this a changed header rebuilt nothing)
+ifneq ($(shell command -v cygpath 2>/dev/null),)
+FIXDEP = @sed -i -E 's,(^|[[:space:]])([A-Za-z]):/,\1/\L\2/,g' $(@:.o=.d)
+endif
+
 $(OBJ)/Libraries/libchdr/%.c.o: $(ROOT)/Libraries/libchdr/%.c
 	@mkdir -p $(dir $@)
 	@echo CC $(notdir $<)
 	@$(CC) $(CFLAGS) $(CHDR_RENAME) -c $< -o $@
+	$(FIXDEP)
 
 $(OBJ)/%.c.o: $(ROOT)/%.c
 	@mkdir -p $(dir $@)
 	@echo CC $(notdir $<)
 	@$(CC) $(CFLAGS) -c $< -o $@
+	$(FIXDEP)
 
 $(OBJ)/%.cpp.o: $(ROOT)/%.cpp | $(GENERATED)
 	@mkdir -p $(dir $@)
 	@echo CXX $(notdir $<)
 	@$(CXX) $(CXXFLAGS) -c $< -o $@
+	$(FIXDEP)
 
 # (the generated headers are order-only above; gl.cpp embeds the shaders, so it is rebuilt when they change)
 $(OBJ)/Sly2-Release/gl.cpp.o: $(GEN)/embedded_shaders.h
