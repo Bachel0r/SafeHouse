@@ -1,6 +1,7 @@
 // Sly2-Release: Sly 2: Band of Thieves as a native PC port (see PLAN.md).
 // Development commands for now; the game loop comes with milestone M2/M3.
 
+#include "../platform/gpu_choice.h"
 #ifdef SLY_RUNTIME_BEHAVIOR
 #include "mod_test_object.h"
 #include "level_design.h"
